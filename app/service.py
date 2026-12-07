@@ -152,7 +152,7 @@ class Service:
         rows = [(sid, ts, hr, json.dumps(rr)) for ts, hr, rr in readings]
         self.db.many("INSERT INTO readings (session_id, ts, hr, rr) VALUES (?, ?, ?, ?) "
                      "ON CONFLICT DO NOTHING", rows)
-        keep = frames if not stats["ok"] or stats["types"].keys() - {"47", "48"} else frames[:RAW_KEEP_PER_BATCH]
+        keep = frames if not stats["ok"] or stats["types"].keys() - {"47", "48", "50"} else frames[:RAW_KEEP_PER_BATCH]
         t = now_ms()
         self.db.many("INSERT INTO history_raw (received_at, frame) VALUES (?, ?)",
                      [(t, f) for f in keep[:2000]])

@@ -15,6 +15,7 @@ T_RAW = 43                   # REALTIME_RAW_DATA; one source says history can ar
 T_HISTORICAL = 47
 T_EVENT = 48
 T_METADATA = 49
+T_CONSOLE = 50               # the band's debug text ("BLE: History burst success. Trim: ...")
 
 MIN_TS = 1577836800          # 2020-01-01: anything earlier is an unset strap clock
 
@@ -104,7 +105,7 @@ def decode_batch(hex_frames):
             stats["crc_errors"] += 1
             continue
         stats["types"][str(ptype)] = stats["types"].get(str(ptype), 0) + 1
-        if ptype == T_EVENT:
+        if ptype in (T_EVENT, T_CONSOLE):
             continue
         if ptype == T_RAW:
             rec = _decode_raw(d)              # same HR header offsets as the v24 record, if present

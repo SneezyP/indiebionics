@@ -47,6 +47,9 @@ class TestFrames(unittest.TestCase):
         _, stats = history.decode_batch([odd])
         self.assertEqual(stats["unknown"], 1)
         self.assertFalse(history.batch_looks_right(stats))
+        console = history.build_frame(50, 1, 2, b"BLE: History burst success.").hex()
+        _, with_logs = history.decode_batch([V24, console])                 # debug text is harmless
+        self.assertTrue(history.batch_looks_right(with_logs))
         _, empty = history.decode_batch([])
         self.assertTrue(history.batch_looks_right(empty))
 
