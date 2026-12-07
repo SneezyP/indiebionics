@@ -244,6 +244,9 @@
   };
   $("bedside").onclick = () => { document.body.classList.add("bedside-peek"); render(); };
   $("flushNow").onclick = () => flush();
+  $("dashLink").onclick = (e) => {
+    if (band && session && !confirm("Opening the dashboard here disconnects the band until you come back and tap Reconnect. Open it anyway?")) e.preventDefault();
+  };
 
   if (!PLBle.WhoopBand.supported()) {
     $("noBle").hidden = false;
