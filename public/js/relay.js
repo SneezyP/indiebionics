@@ -3,7 +3,7 @@
   const $ = (id) => document.getElementById(id);
   const { api, fmt } = window.PL;
   const SESSION_KEY = "pl_session";
-  const FLUSH_MS = { live: 5000, bedside: 30000 };
+  const FLUSH_MS = { live: 2000, bedside: 30000 };   // live: keeps the Live tab current
 
   let band = null;
   let memory = null;           // band-memory download in progress
@@ -307,10 +307,10 @@
   $("syncMemory").onclick = syncMemory;
   $("memCancel").onclick = () => memory && memory.cancel && memory.cancel();
 
-  $("dashLink").onclick = (e) => {
-    if (memory && !confirm("Leaving this page stops the memory download. What's already saved is kept. Leave anyway?")) { e.preventDefault(); return; }
-    if (band && session && !confirm("Opening the dashboard here disconnects the band until you come back and tap Reconnect. Open it anyway?")) e.preventDefault();
-  };
+  // Tabs on this page keep the connection; leaving the page doesn't. Ask first.
+  window.addEventListener("beforeunload", (e) => {
+    if (band || memory) { e.preventDefault(); e.returnValue = ""; }
+  });
 
   if (!PLBle.WhoopBand.supported()) {
     $("noBle").hidden = false;

@@ -21,7 +21,7 @@ if hasattr(time, "tzset"):
 PUBLIC = os.path.join(ROOT, "public")
 TOKEN = os.environ.get("APP_TOKEN", "")
 MAX_BODY = 25 * 1024 * 1024        # band-memory batches can be large
-PAGES = {"/": "index.html", "/relay": "relay.html"}
+PAGES = {"/": "index.html", "/relay": "index.html"}    # /relay opens the Record tab
 # Render sets RENDER_GIT_COMMIT. Stamped on pages and script URLs so phones never run stale JS.
 VERSION = (os.environ.get("RENDER_GIT_COMMIT") or "dev")[:7]
 

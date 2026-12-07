@@ -258,7 +258,7 @@
 
   // ---------------------------------------------------------------- router
   async function route() {
-    const view = (location.hash || "#today").slice(1);
+    const view = (location.hash || (location.pathname === "/relay" ? "#record" : "#today")).slice(1);
     document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== `view-${view}`));
     document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("active", a.dataset.view === view));
     if (view !== "live") stopLive();

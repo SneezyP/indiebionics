@@ -14,7 +14,7 @@ The server uses only the Python standard library: SQLite locally, Postgres in th
 ## Run locally
 ```bash
 python3 scripts/seed.py      # optional: 30 nights of SAMPLE history (labelled in the UI)
-python3 -m app.server        # http://localhost:8000  (dashboard)  ·  /relay (phone page)
+python3 -m app.server        # http://localhost:8000  (dashboard; Record tab = phone relay, /relay opens it)
 python3 -m unittest discover -s tests
 ```
 `python3 scripts/seed.py --clear` removes the sample nights. Real nights are never touched.
@@ -46,11 +46,13 @@ Free Render instances sleep after ~15 idle minutes. The first request takes ~30�
 ## Step 3: use it on the iPhone
 1. Install **Bluefy** from the App Store. Safari can't do Bluetooth from a web page.
 2. In Bluefy open `https://<your-app>.onrender.com/relay?token=<APP_TOKEN>`.
-3. **Live session** for daytime and demos; **Sleep (bedside)** at night.
+3. The **Record** tab connects the band. Switching to Today / Live / Sleep / Trends on the same page keeps it connected,
+   so the phone can record and show the dashboard at once. Leaving the page or the app drops it.
+4. **Live session** for daytime and demos; **Sleep (bedside)** at night.
    - Bedside: the phone goes on the charger with the page open. The screen dims to near-black.
    - If Bluefy can't keep the screen awake, the page says so. Then set *Auto-Lock → Never* for the night.
    - iOS cuts Bluetooth when the page is backgrounded or the screen locks. Readings are queued on the phone and uploaded later, so gaps are the only cost.
-4. In the morning tap **Stop & save session**. The night is scored and appears on the dashboard.
+5. In the morning tap **Stop & save session**. The night is scored and appears on the dashboard.
    If you forget, it's auto-closed and scored 45 minutes after the last reading.
 
 "Simulate a band" on the relay page streams synthetic data through the same path. It's useful as a demo backup.
@@ -72,9 +74,9 @@ The band records one record per second to its own memory whether or not a phone 
 | `app/server.py` | HTTP API + static files |
 | `app/db.py` | SQLite / Postgres layer |
 | `app/synth.py` | synthetic overnight data (tests, seed) |
-| `public/relay.html`, `public/js/ble.js`, `queue.js`, `relay.js` | phone page: Bluetooth, durable upload queue, bedside mode |
+| `public/js/ble.js`, `queue.js`, `relay.js` | Record tab: Bluetooth, durable upload queue, bedside mode |
 | `public/js/memory.js`, `app/history.py` | band memory download (phone) and decoding (server) |
-| `public/index.html`, `public/js/dashboard.js` | Today / Live / Sleep / Trends |
+| `public/index.html`, `public/js/dashboard.js` | one page: Today / Live / Sleep / Trends / Record |
 | `scripts/seed.py` | sample history |
 
 ## Honest limits

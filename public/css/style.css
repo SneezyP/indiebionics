@@ -38,6 +38,7 @@ a { color: var(--text-primary); }
 .tabs a.active { background: var(--surface-2); color: var(--text-primary); }
 .wrap { max-width: 1100px; margin: 0 auto; padding: 20px; }
 .wrap.narrow { max-width: 520px; }
+.narrow-col { max-width: 520px; margin: 0 auto; }
 
 /* cards + grid */
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 16px; }
@@ -144,7 +145,9 @@ body.bedside.bedside-peek #bedside { display: none; }
 .bedside-warn { max-width: 340px; font-size: 14px; color: #8a7a40; line-height: 1.5; }
 
 @media (max-width: 600px) {
-  .top { padding: 12px 14px; }
+  .top { padding: 10px 14px 8px; flex-wrap: wrap; row-gap: 8px; }
+  .tabs { order: 3; width: 100%; flex-wrap: nowrap; overflow-x: auto; margin: 0 -6px; scrollbar-width: none; }
+  .tabs a { padding: 6px 10px; white-space: nowrap; }
   .wrap { padding: 14px; }
   .ring { width: 160px; height: 160px; }
   .factor { grid-template-columns: 90px 1fr 56px; }
