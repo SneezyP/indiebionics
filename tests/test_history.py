@@ -42,6 +42,14 @@ class TestFrames(unittest.TestCase):
         self.assertEqual(stats["crc_errors"], 1)
         self.assertFalse(history.batch_looks_right(stats))
 
+    def test_unknown_packets_block_the_ack(self):
+        odd = history.build_frame(52, 1, 0, bytes(40)).hex()      # a type we don't decode
+        _, stats = history.decode_batch([odd])
+        self.assertEqual(stats["unknown"], 1)
+        self.assertFalse(history.batch_looks_right(stats))
+        _, empty = history.decode_batch([])
+        self.assertTrue(history.batch_looks_right(empty))
+
     def test_encoder_round_trip(self):
         f = history.encode_record(1765000000, 61, [980, 1002])
         t, seq, _, d = history.parse_frame(f)

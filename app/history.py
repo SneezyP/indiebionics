@@ -11,6 +11,7 @@ johnmiddleton12/wearable FINDINGS.md); this is an independent implementation.
 import time
 import zlib
 
+T_RAW = 43                   # REALTIME_RAW_DATA; one source says history can arrive as this
 T_HISTORICAL = 47
 T_EVENT = 48
 T_METADATA = 49
@@ -93,7 +94,7 @@ def decode_batch(hex_frames):
     """
     now = time.time()
     stats = {"frames": 0, "crc_errors": 0, "records": 0, "plausible": 0, "off_wrist": 0,
-             "bad_ts": 0, "undecoded": 0, "versions": {}, "types": {}, "first_ts": None, "last_ts": None}
+             "bad_ts": 0, "undecoded": 0, "unknown": 0, "versions": {}, "types": {}, "first_ts": None, "last_ts": None}
     readings = []
     for h in hex_frames:
         stats["frames"] += 1
@@ -103,10 +104,16 @@ def decode_batch(hex_frames):
             stats["crc_errors"] += 1
             continue
         stats["types"][str(ptype)] = stats["types"].get(str(ptype), 0) + 1
-        if ptype != T_HISTORICAL:
+        if ptype == T_EVENT:
             continue
-        stats["versions"][str(seq)] = stats["versions"].get(str(seq), 0) + 1
-        rec = decode_record(seq, d)
+        if ptype == T_RAW:
+            rec = _decode_raw(d)              # same HR header offsets as the v24 record, if present
+        elif ptype == T_HISTORICAL:
+            stats["versions"][str(seq)] = stats["versions"].get(str(seq), 0) + 1
+            rec = decode_record(seq, d)
+        else:
+            stats["unknown"] += 1
+            continue
         if rec is None:
             stats["undecoded"] += 1
             continue
@@ -127,13 +134,23 @@ def decode_batch(hex_frames):
     return readings, stats
 
 
+def _decode_raw(d):
+    if len(d) < 24:
+        return None
+    rec = {"ts": _u32(d, 4), "hr": d[14], "rr": _rr(d, 15, 16)}
+    return rec if MIN_TS <= rec["ts"] and (rec["hr"] == 0 or 25 <= rec["hr"] <= 220) else None
+
+
 def batch_looks_right(stats):
-    """True if it is safe to tell the band it may free this batch."""
-    if stats["crc_errors"]:
+    """True if it is safe to tell the band it may free this batch.
+
+    Anything we can't decode blocks the ack, so the band keeps the data until the
+    decoder understands it (the raw frames are archived for that)."""
+    if stats["crc_errors"] or stats["unknown"] or stats["undecoded"]:
         return False
     n = stats["records"]
     if n == 0:
-        return stats["undecoded"] == 0          # e.g. a batch of events only
+        return True                              # empty batch or events only
     good = stats["plausible"] + stats["off_wrist"]
     return good / n >= 0.8 and stats["bad_ts"] / n <= 0.2
 

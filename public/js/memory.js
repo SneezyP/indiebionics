@@ -180,8 +180,9 @@
           last = Date.now();
           const p = parse(f);
           if (!p) { bad++; frames.push(hex(f)); return; }
-          if (p.type === T.HISTORICAL) {
-            frames.push(hex(f));
+          if (p.type !== T.METADATA) {
+            frames.push(hex(f));                 // every non-marker packet goes to the server
+            if (p.type !== T.HISTORICAL) return;
             records++;
             if (p.data.length >= 8) {
               const ts = u32(p.data, 4);
@@ -197,7 +198,7 @@
             chain = chain.then(async () => {
               const res = await onBatch(batch);
               if (crcBad || !res.ok)
-                throw new Error(`Stopped without clearing that batch from the band: ${crcBad ? `${crcBad} damaged packets` : "its data didn't decode as heart rate"}. Nothing was lost.`);
+                throw new Error(`Stopped without clearing that batch from the band: ${crcBad ? `${crcBad} damaged packets` : res.unknown || res.undecoded ? `${(res.unknown || 0) + (res.undecoded || 0)} packets in a format the decoder doesn't know yet` : "its data didn't decode as heart rate"}. Nothing was lost.`);
               await this.send(C.HISTORY_RESULT, [1, ...token]);    // band may now free this batch
               batches++;
               if (onProgress) onProgress({ records, batches, newest, rate: records / ((Date.now() - t0) / 1000) });

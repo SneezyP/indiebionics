@@ -270,8 +270,8 @@
         const r = await api("/api/history/batch", { frames });
         if (r.first_ts) first = Math.min(first || r.first_ts, r.first_ts);
         if (r.last_ts) last = Math.max(last || 0, r.last_ts);
-        log(`Batch saved: ${r.records} records, ${r.plausible} with heart rate, ${r.off_wrist} off-wrist` +
-            `${r.ok ? "" : ` (decode check failed: versions ${JSON.stringify(r.versions)}, bad time ${r.bad_ts})`}`);
+        log(`Batch saved: ${r.frames} packets ${JSON.stringify(r.types)}, ${r.records} records, ${r.plausible} with heart rate, ` +
+            `${r.off_wrist} off-wrist${r.ok ? "" : ` (NOT confirmed to band: versions ${JSON.stringify(r.versions)}, unknown ${r.unknown}, bad time ${r.bad_ts})`}`);
         return r;
       }, (p) => {
         $("memRecords").textContent = `${p.records.toLocaleString()} records · ${p.batches} batches saved`;
