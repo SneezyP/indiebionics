@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d10">
+  <title>PulseLite · Relay</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="relay">
+  <header class="top">
+    <div class="brand">PulseLite <span class="muted">relay</span></div>
+    <span id="status" class="pill disconnected">Disconnected</span>
+  </header>
+
+  <main class="wrap narrow">
+    <div id="noBle" class="banner warn" hidden>
+      This browser can't use Bluetooth. On iPhone, open this page in the free <b>Bluefy</b> app.
+      On Android, use Chrome.
+    </div>
+
+    <section class="card live-card">
+      <div class="big-metric">
+        <div><span id="hr" class="big">–</span><span class="unit">bpm</span></div>
+        <div class="label">Heart rate</div>
+      </div>
+      <div class="big-metric">
+        <div><span id="hrv" class="big">–</span><span class="unit">ms</span></div>
+        <div class="label">HRV (RMSSD, last 60 s)</div>
+      </div>
+      <div id="contact" class="banner warn small" hidden>Band reports no skin contact. Tighten the strap.</div>
+      <div id="rrFlag" class="banner warn small" hidden>No beat-to-beat (RR) data in the stream yet, so HRV can't be computed.</div>
+    </section>
+
+    <section id="controls-idle" class="card">
+      <button id="startLive" class="btn primary">Connect band · Live session</button>
+      <button id="startSleep" class="btn">Connect band · Sleep (bedside)</button>
+      <div class="row-links">
+        <a href="#" id="showAll">Band not listed? Show all devices</a>
+        <button id="simulate" class="link">Simulate a band (no hardware)</button>
+      </div>
+    </section>
+
+    <section id="resume" class="card" hidden>
+      <p>Unfinished <b id="resumeLabel"></b>.</p>
+      <button id="resumeBtn" class="btn primary">Reconnect &amp; resume</button>
+    </section>
+
+    <section class="card">
+      <div id="controls-active" hidden>
+        <button id="bedsideToggle" class="btn">Bedside screen</button>
+      </div>
+      <button id="stop" class="btn danger" hidden>Stop &amp; save session</button>
+      <dl class="kv">
+        <dt>Session</dt><dd id="sessionInfo">No session</dd>
+        <dt>Min / max HR</dt><dd><span id="hrMin">–</span> / <span id="hrMax">–</span></dd>
+        <dt>Waiting to upload</dt><dd><span id="queued">0</span> readings <button id="flushNow" class="link">upload now</button></dd>
+        <dt>Last upload</dt><dd id="lastUpload">–</dd>
+      </dl>
+    </section>
+
+    <details class="card">
+      <summary>Connection log</summary>
+      <pre id="log" class="log"></pre>
+    </details>
+    <p class="muted center"><a href="/">Open dashboard →</a></p>
+  </main>
+
+  <!-- Bedside overlay: near-black, dim, tap to peek controls -->
+  <div id="bedside">
+    <div id="bedsideClock" class="bedside-clock"></div>
+    <div class="bedside-hr"><span id="bedsideHr">–</span> <small>bpm</small></div>
+    <div id="wakeWarn" class="bedside-warn" hidden>
+      This browser can't keep the screen awake. Set <b>Settings → Display &amp; Brightness → Auto-Lock → Never</b>
+      for tonight, and leave the phone on the charger with this page open.
+    </div>
+    <div class="bedside-hint">Recording sleep · keep this page open · tap for controls</div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/ble.js"></script>
+  <script src="/js/queue.js"></script>
+  <script src="/js/relay.js"></script>
+</body>
+</html>

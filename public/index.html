@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d0d0d">
+  <title>PulseLite</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">PulseLite</div>
+    <nav class="tabs">
+      <a href="#today" data-view="today">Today</a>
+      <a href="#live" data-view="live">Live</a>
+      <a href="#sleep" data-view="sleep">Sleep</a>
+      <a href="#trends" data-view="trends">Trends</a>
+    </nav>
+    <a href="/relay" class="pill">Phone relay →</a>
+  </header>
+
+  <main class="wrap">
+    <div id="error" class="banner warn" hidden></div>
+
+    <!-- TODAY -->
+    <section id="view-today" class="view">
+      <div id="sessionBanner" class="banner info" hidden></div>
+      <div id="empty" class="card" hidden>
+        <h3>No nights recorded yet</h3>
+        <p class="muted">Open <a href="/relay">/relay</a> on your phone (in Bluefy), connect the band, and start a
+          <b>Sleep (bedside)</b> session tonight. To preview the app now, load sample history with
+          <code>python3 scripts/seed.py</code>.</p>
+      </div>
+      <div id="todayContent" hidden>
+        <div class="card">
+          <h2>Recovery <span id="sampleBadge" class="badge" hidden>sample data</span></h2>
+          <div class="recovery">
+            <div class="ring">
+              <svg width="100%" height="100%" viewBox="0 0 120 120" role="img" aria-labelledby="ringTitle">
+                <title id="ringTitle">Recovery score</title>
+                <circle cx="60" cy="60" r="52" fill="none" stroke="var(--surface-2)" stroke-width="10"/>
+                <circle id="ringArc" cx="60" cy="60" r="52" fill="none" stroke-width="10" stroke-linecap="round"
+                  stroke-dasharray="326.7" stroke-dashoffset="326.7"/>
+              </svg>
+              <div class="center-label">
+                <div id="score" class="score">–</div>
+                <div id="zoneLabel" class="zone-label"></div>
+              </div>
+            </div>
+            <div class="factors">
+              <div class="muted" style="font-size:13px;margin-bottom:6px">What moved the score, vs. your personal baseline</div>
+              <div id="factorRows"></div>
+              <div class="legend-inline">
+                <span><i class="swatch" style="background:var(--series-hrv)"></i>helped</span>
+                <span><i class="swatch" style="background:var(--series-hr)"></i>hurt</span>
+                <span>bar = weight × z-score</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="grid four">
+          <div class="card stat"><h2>HRV</h2><div class="value" id="tHrv">–</div><div class="sub" id="tHrvSub"></div></div>
+          <div class="card stat"><h2>Resting HR</h2><div class="value" id="tRhr">–</div><div class="sub" id="tRhrSub"></div></div>
+          <div class="card stat"><h2>Sleep</h2><div class="value" id="tSleep">–</div><div class="sub" id="tSleepSub"></div></div>
+          <div class="card stat"><h2>Sleep performance</h2><div class="value" id="tPerf">–</div><div class="sub" id="tPerfSub"></div></div>
+        </div>
+        <div class="section-gap"></div>
+        <div class="grid two">
+          <div class="card">
+            <h2>Last night <span class="muted" style="text-transform:none;letter-spacing:0">· stages estimated from HR &amp; HRV</span></h2>
+            <div id="tStageBar" class="stagebar"></div>
+            <div id="tStageLegend" class="legend-inline"></div>
+            <p><a href="#sleep">Open sleep detail →</a></p>
+          </div>
+          <div class="card">
+            <h2>Personalization</h2>
+            <div id="tPersonal"></div>
+            <div class="progress"><div id="tPersonalBar" style="width:0"></div></div>
+            <p class="muted" style="font-size:13px">Each baseline blends your nights with a population starting point,
+              weighted n / (n + 7). After about a month it is almost entirely yours.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE -->
+    <section id="view-live" class="view" hidden>
+      <div class="card">
+        <div class="grid three">
+          <div class="stat"><h2>Heart rate</h2><div class="value"><span id="lHr">–</span><small>bpm</small></div></div>
+          <div class="stat"><h2>HRV · rolling 60 s</h2><div class="value"><span id="lHrv">–</span><small>ms</small></div></div>
+          <div class="stat"><h2>Session</h2><div class="value" style="font-size:20px" id="lSession">–</div><div class="sub" id="lAge"></div></div>
+        </div>
+      </div>
+      <div class="card"><h2>Heart rate (bpm) · last 10 minutes</h2><div class="chart"><canvas id="chartLiveHr"></canvas></div></div>
+      <div class="card"><h2>HRV, RMSSD (ms) · last 10 minutes</h2><div class="chart"><canvas id="chartLiveHrv"></canvas></div>
+        <p class="muted" style="font-size:13px">Try it: breathe slowly (in 5 s, out 5 s) for a minute and watch HRV climb.</p></div>
+    </section>
+
+    <!-- SLEEP -->
+    <section id="view-sleep" class="view" hidden>
+      <div class="card">
+        <div class="daynav">
+          <button id="prevDay" aria-label="Previous night">←</button>
+          <h3 id="sleepDay" style="margin:0">–</h3>
+          <button id="nextDay" aria-label="Next night">→</button>
+          <span id="sleepSample" class="badge" hidden>sample data</span>
+        </div>
+      </div>
+      <div id="sleepContent">
+        <div class="grid four">
+          <div class="card stat"><h2>Asleep</h2><div class="value" id="sAsleep">–</div><div class="sub" id="sWindow"></div></div>
+          <div class="card stat"><h2>Need</h2><div class="value" id="sNeed">–</div><div class="sub" id="sNeedSub"></div></div>
+          <div class="card stat"><h2>HRV</h2><div class="value" id="sHrv">–</div><div class="sub">last 3 h of sleep</div></div>
+          <div class="card stat"><h2>Resting HR</h2><div class="value" id="sRhr">–</div><div class="sub">lowest 5-min average</div></div>
+        </div>
+        <div class="section-gap"></div>
+        <div class="card"><h2>Stages (estimated)</h2><div class="chart short"><canvas id="chartHypno"></canvas></div>
+          <div id="sStageLegend" class="legend-inline"></div></div>
+        <div class="card"><h2>Heart rate (bpm)</h2><div class="chart short"><canvas id="chartSleepHr"></canvas></div></div>
+        <div class="card"><h2>HRV, RMSSD per minute (ms)</h2><div class="chart short"><canvas id="chartSleepHrv"></canvas></div></div>
+      </div>
+    </section>
+
+    <!-- TRENDS -->
+    <section id="view-trends" class="view" hidden>
+      <div class="card"><h2>Recovery (last 30 nights)</h2><div class="chart"><canvas id="chartRecovery"></canvas></div>
+        <div class="legend-inline">
+          <span><i class="swatch" style="background:var(--good)"></i>Green ≥ 67 · ready</span>
+          <span><i class="swatch" style="background:var(--warning)"></i>Yellow 34–66 · steady</span>
+          <span><i class="swatch" style="background:var(--critical)"></i>Red ≤ 33 · take it easy</span>
+        </div></div>
+      <div class="grid two">
+        <div class="card"><h2>HRV (ms) vs. your baseline</h2><div class="chart"><canvas id="chartHrv"></canvas></div>
+          <div class="legend-inline"><span><i class="swatch" style="background:var(--series-hrv)"></i>nightly HRV</span>
+            <span><i class="swatch" style="background:rgba(57,135,229,.18)"></i>baseline ± 1 SD</span></div></div>
+        <div class="card"><h2>Resting HR (bpm) vs. your baseline</h2><div class="chart"><canvas id="chartRhr"></canvas></div>
+          <div class="legend-inline"><span><i class="swatch" style="background:var(--series-hr)"></i>nightly resting HR</span>
+            <span><i class="swatch" style="background:rgba(230,103,103,.18)"></i>baseline ± 1 SD</span></div></div>
+      </div>
+      <div class="section-gap"></div>
+      <div class="card"><h2>Sleep vs. need (hours)</h2><div class="chart"><canvas id="chartSleep"></canvas></div>
+        <div class="legend-inline"><span><i class="swatch" style="background:var(--series-hrv)"></i>asleep</span>
+          <span><i class="swatch" style="background:var(--text-secondary)"></i>need</span></div></div>
+      <details class="card"><summary>Show as table</summary><div id="trendTable"></div></details>
+    </section>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>

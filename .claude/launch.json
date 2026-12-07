@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "pulselite",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "app.server"],
+      "port": 8000
+    }
+  ]
+}

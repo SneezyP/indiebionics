@@ -1,0 +1,176 @@
+// WHOOP 4.0 over Web Bluetooth (works in Bluefy on iPhone, Chrome on Android/Mac).
+//
+// 1. Switch on heart-rate broadcast with a command on WHOOP's private service
+//    (packet format from community reverse engineering, verified against zlib CRC-32).
+// 2. Read the standard Heart Rate Measurement characteristic (0x2A37): HR + RR intervals.
+(function () {
+  const HR_SERVICE = 0x180d;
+  const HR_MEASUREMENT = 0x2a37;
+  const WHOOP_SERVICE = "61080001-8d6d-82b8-614a-1c8cb0f8dcc6";
+  const WHOOP_CMD = "61080002-8d6d-82b8-614a-1c8cb0f8dcc6";
+  const CMD_TOGGLE_HR_BROADCAST = 0x0e;
+  const PACKET_TYPE_COMMAND = 0x23;
+
+  // ---- packet framing: [AA][len u16 LE][crc8(len)][type][seq][cmd][payload][crc32 LE]
+  function crc8(bytes) {
+    let c = 0;
+    for (const b of bytes) {
+      c ^= b;
+      for (let i = 0; i < 8; i++) c = c & 0x80 ? ((c << 1) ^ 0x07) & 0xff : (c << 1) & 0xff;
+    }
+    return c;
+  }
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function buildCommand(seq, cmd, payload) {
+    const body = [PACKET_TYPE_COMMAND, seq & 0xff, cmd, ...payload];
+    const len = body.length + 4;
+    const lenBytes = [len & 0xff, (len >> 8) & 0xff];
+    const c = crc32(body);
+    return Uint8Array.from([0xaa, ...lenBytes, crc8(lenBytes), ...body,
+      c & 0xff, (c >>> 8) & 0xff, (c >>> 16) & 0xff, (c >>> 24) & 0xff]);
+  }
+  function broadcastPacket(on, seq) {
+    return buildCommand(seq, CMD_TOGGLE_HR_BROADCAST, [on ? 1 : 0]);
+  }
+  const hex = (u8) => Array.from(u8, (b) => b.toString(16).padStart(2, "0")).join("");
+
+  // ---- standard Heart Rate Measurement parsing
+  function parseHeartRate(dv) {
+    const flags = dv.getUint8(0);
+    let i = 1, hr;
+    if (flags & 0x01) { hr = dv.getUint16(i, true); i += 2; } else { hr = dv.getUint8(i); i += 1; }
+    const contactSupported = !!(flags & 0x04);
+    const contact = contactSupported ? !!(flags & 0x02) : null;
+    if (flags & 0x08) i += 2; // energy expended
+    const rr = [];
+    if (flags & 0x10) {
+      for (; i + 1 < dv.byteLength; i += 2) rr.push(Math.round((dv.getUint16(i, true) * 1000) / 1024));
+    }
+    return { hr, rr, contact };
+  }
+
+  function nextSeq() {
+    const s = (parseInt(localStorage.getItem("pl_seq") || "16", 10) + 1) & 0xff;
+    localStorage.setItem("pl_seq", String(s));
+    return s;
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  class WhoopBand extends EventTarget {
+    constructor(log) {
+      super();
+      this.log = log || console.log;
+      this.device = null;
+      this.wantConnected = false;
+      this.retry = 0;
+    }
+
+    static supported() { return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
+
+    async choose(showAll) {
+      const optionalServices = [HR_SERVICE, WHOOP_SERVICE, "battery_service"];
+      this.device = await navigator.bluetooth.requestDevice(showAll
+        ? { acceptAllDevices: true, optionalServices }
+        : { filters: [{ namePrefix: "WHOOP" }, { namePrefix: "Whoop" }, { services: [HR_SERVICE] }], optionalServices });
+      this.log(`Selected ${this.device.name || "device"} (${this.device.id})`);
+      this.device.addEventListener("gattserverdisconnected", () => this._onDisconnect());
+      this.wantConnected = true;
+      await this._connect();
+    }
+
+    async _connect() {
+      this._emit("status", "connecting");
+      const server = await this.device.gatt.connect();
+      this.log("GATT connected");
+      await this._enableBroadcast(server);
+      let hrService = null;
+      for (let attempt = 0; attempt < 6 && !hrService; attempt++) {
+        try { hrService = await server.getPrimaryService(HR_SERVICE); }
+        catch (e) { this.log(`Heart Rate service not ready (${e.message}); retrying…`); await sleep(1000); }
+      }
+      if (!hrService) throw new Error("Band did not expose the Heart Rate service. Is broadcast on?");
+      const ch = await hrService.getCharacteristic(HR_MEASUREMENT);
+      ch.addEventListener("characteristicvaluechanged", (ev) => {
+        this._emit("reading", { ts: Date.now(), ...parseHeartRate(ev.target.value) });
+      });
+      await ch.startNotifications();
+      this.retry = 0;
+      this.log("Streaming heart rate");
+      this._emit("status", "streaming");
+    }
+
+    async _enableBroadcast(server) {
+      try {
+        const svc = await server.getPrimaryService(WHOOP_SERVICE);
+        const cmd = await svc.getCharacteristic(WHOOP_CMD);
+        const pkt = broadcastPacket(true, nextSeq());
+        this.log(`Sending broadcast-ON ${hex(pkt)}`);
+        if (cmd.writeValueWithResponse) await cmd.writeValueWithResponse(pkt);
+        else await cmd.writeValue(pkt);
+        this.log("Broadcast-ON accepted");
+        await sleep(500);
+      } catch (e) {
+        // Not fatal: the band may already be broadcasting, or this may be a regular HR strap.
+        this.log(`Could not send broadcast-ON (${e.message}). Continuing with standard HR service.`);
+      }
+    }
+
+    async _onDisconnect() {
+      this._emit("status", "disconnected");
+      if (!this.wantConnected) return;
+      const delay = Math.min(30000, 1000 * 2 ** this.retry++);
+      this.log(`Disconnected. Reconnecting in ${delay / 1000}s…`);
+      await sleep(delay);
+      if (!this.wantConnected) return;
+      try { await this._connect(); } catch (e) { this.log(`Reconnect failed: ${e.message}`); this._onDisconnect(); }
+    }
+
+    async disconnect() {
+      this.wantConnected = false;
+      if (this.device && this.device.gatt.connected) this.device.gatt.disconnect();
+    }
+
+    _emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+  }
+
+  // ---- simulator: same events as a real band, for demos and testing without hardware
+  class SimulatedBand extends EventTarget {
+    constructor(log) { super(); this.log = log || console.log; this.timer = null; }
+    async choose() {
+      this.log("Simulator started (no band). Readings are synthetic.");
+      let beatT = Date.now(), t = 0;
+      const gauss = () => Math.sqrt(-2 * Math.log(Math.random() || 1e-9)) * Math.cos(2 * Math.PI * Math.random());
+      this.dispatchEvent(new CustomEvent("status", { detail: "streaming" }));
+      this.timer = setInterval(() => {
+        const now = Date.now();
+        t += 1;
+        const hr = 66 + 4 * Math.sin(t / 25) + 2 * Math.sin(t / 4.5);
+        const rr = [];
+        while (beatT < now) {
+          const v = Math.round(60000 / hr + gauss() * 28);
+          rr.push(v);
+          beatT += v;
+        }
+        const avg = rr.length ? rr.reduce((a, b) => a + b, 0) / rr.length : 60000 / hr;
+        this.dispatchEvent(new CustomEvent("reading", { detail: { ts: now, hr: Math.round(60000 / avg), rr, contact: true } }));
+      }, 1000);
+    }
+    async disconnect() { clearInterval(this.timer); this.dispatchEvent(new CustomEvent("status", { detail: "disconnected" })); }
+  }
+
+  window.PLBle = { WhoopBand, SimulatedBand, buildCommand, broadcastPacket, parseHeartRate, crc8, crc32, hex };
+})();

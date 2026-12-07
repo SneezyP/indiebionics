@@ -1,0 +1,18 @@
+# Render blueprint: New + > Blueprint > pick this repo. Fill in the secret values when prompted.
+services:
+  - type: web
+    name: pulselite
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 -m app.server
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DATABASE_URL      # Neon connection string (postgresql://...?...sslmode=require)
+        sync: false
+      - key: APP_TOKEN         # any long random string; open the app once with ?token=<it>
+        sync: false
+      - key: TZ                # your time zone, so nights land on the right day
+        value: America/New_York
