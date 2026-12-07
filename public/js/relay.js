@@ -11,6 +11,8 @@
   let recentRR = [];           // [ts, rr] for the rolling 60 s RMSSD
   let flushTimer = null, wakeLock = null, lastUpload = null, flushing = false;
   let stats = { count: 0, min: null, max: null, started: null, firstReading: null, withRR: 0 };
+  let rrState = null;          // true while RR is arriving, false during a gap (for the log)
+  let minute = { start: null, packets: 0, withRR: 0, beats: 0 };
 
   function log(msg) {
     const line = `${new Date().toLocaleTimeString()}  ${msg}`;
@@ -71,6 +73,14 @@
     if (r.rr.length) stats.withRR++;
     const rrRecently = recentRR.some(([t]) => t > now - 15000);
     $("rrFlag").hidden = rrRecently || now - stats.firstReading < 15000;
+    if (r.rr.length && rrState !== true) { if (rrState === false) log("Beat intervals (RR) resumed"); rrState = true; }
+    if (!rrRecently && rrState === true) { log("Beat intervals (RR) stopped arriving for 15 s; heart rate still coming in"); rrState = false; }
+    minute.start = minute.start || now;
+    minute.packets++; minute.beats += r.rr.length; if (r.rr.length) minute.withRR++;
+    if (now - minute.start >= 60000) {
+      log(`Last minute: ${minute.packets} packets, ${minute.withRR} with RR, ${minute.beats} beats, HR ${r.hr}, HRV ${v ? Math.round(v) : "–"}`);
+      minute = { start: now, packets: 0, withRR: 0, beats: 0 };
+    }
     $("rrCount").textContent = `${recentRR.length} beats in last 60 s · ${stats.withRR} of ${stats.count} packets had RR`;
     const item = { ts: r.ts, hr: r.hr, rr: r.rr };
     if (!session) { pending.push(item); return; }
@@ -177,7 +187,8 @@
       session = null;
       localStorage.removeItem(SESSION_KEY);
       clearInterval(flushTimer);
-      stats = { count: 0, min: null, max: null, started: null };
+      stats = { count: 0, min: null, max: null, started: null, firstReading: null, withRR: 0 };
+      rrState = null; minute = { start: null, packets: 0, withRR: 0, beats: 0 };
       recentRR = [];
       ["hr", "hrv", "bedsideHr"].forEach((id) => ($(id).textContent = "–"));
     } catch (e) {
