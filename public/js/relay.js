@@ -114,7 +114,9 @@
       return `Bluetooth was blocked (${m}). In iPhone Settings → Bluefy, turn Bluetooth on, then reload this page.`;
     if (e && e.name === "NetworkError")
       return `Found the band but couldn't connect (${m}). Close other apps using it and try again.`;
-    return `${e && e.name ? e.name + ": " : ""}${m}`;
+    if (e && e.name === "BluefyError")
+      return `${m}. Send this exact message to whoever is helping you debug.`;
+    return `${e && e.name ? e.name + ": " : ""}${m}${e && e.step ? ` (while ${e.step})` : ""}`;
   }
 
   function showError(msg) {

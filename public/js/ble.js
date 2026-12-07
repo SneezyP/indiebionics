@@ -4,8 +4,11 @@
 //    (packet format from community reverse engineering, verified against zlib CRC-32).
 // 2. Read the standard Heart Rate Measurement characteristic (0x2A37): HR + RR intervals.
 (function () {
-  const HR_SERVICE = 0x180d;
-  const HR_MEASUREMENT = 0x2a37;
+  // Full 128-bit UUIDs everywhere: some iOS Web Bluetooth browsers reject the
+  // 16-bit numbers and names ("battery_service") that the spec also allows.
+  const HR_SERVICE = "0000180d-0000-1000-8000-00805f9b34fb";
+  const HR_MEASUREMENT = "00002a37-0000-1000-8000-00805f9b34fb";
+  const BATTERY_SERVICE = "0000180f-0000-1000-8000-00805f9b34fb";
   const WHOOP_SERVICE = "61080001-8d6d-82b8-614a-1c8cb0f8dcc6";
   const WHOOP_CMD = "61080002-8d6d-82b8-614a-1c8cb0f8dcc6";
   const CMD_TOGGLE_HR_BROADCAST = 0x0e;
@@ -70,6 +73,19 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // Bluefy sometimes rejects with a bare value (e.g. the number 2) instead of an
+  // Error. Wrap it so the page can say what failed and at which step.
+  function describe(e, step) {
+    if (e && typeof e === "object" && "message" in e) { e.step = e.step || step; return e; }
+    let raw;
+    try { raw = JSON.stringify(e); } catch (_) { raw = String(e); }
+    const err = new Error(`Bluefy returned error ${raw} while ${step}`);
+    err.name = "BluefyError";
+    err.step = step;
+    err.raw = e;
+    return err;
+  }
+
   class WhoopBand extends EventTarget {
     constructor(log) {
       super();
@@ -82,27 +98,36 @@
     static supported() { return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
 
     async choose(showAll) {
-      const optionalServices = [HR_SERVICE, WHOOP_SERVICE, "battery_service"];
-      this.device = await navigator.bluetooth.requestDevice(showAll
-        ? { acceptAllDevices: true, optionalServices }
-        : { filters: [{ namePrefix: "WHOOP" }, { namePrefix: "Whoop" }, { services: [HR_SERVICE] }], optionalServices });
-      this.log(`Selected ${this.device.name || "device"} (${this.device.id})`);
-      this.device.addEventListener("gattserverdisconnected", () => this._onDisconnect());
-      this.wantConnected = true;
-      await this._connect();
+      try {
+        this.step = "opening the device list";
+        const optionalServices = [HR_SERVICE, WHOOP_SERVICE, BATTERY_SERVICE];
+        this.device = await navigator.bluetooth.requestDevice(showAll
+          ? { acceptAllDevices: true, optionalServices }
+          : { filters: [{ namePrefix: "WHOOP" }, { namePrefix: "Whoop" }, { services: [HR_SERVICE] }], optionalServices });
+        this.log(`Selected ${this.device.name || "device"} (${this.device.id})`);
+        this.device.addEventListener("gattserverdisconnected", () => this._onDisconnect());
+        this.wantConnected = true;
+        await this._connect();
+      } catch (e) {
+        throw describe(e, this.step);
+      }
     }
 
     async _connect() {
       this._emit("status", "connecting");
+      this.step = "connecting to the band";
       const server = await this.device.gatt.connect();
       this.log("GATT connected");
+      this.step = "turning on heart-rate broadcast";
       await this._enableBroadcast(server);
+      this.step = "finding the Heart Rate service";
       let hrService = null;
       for (let attempt = 0; attempt < 6 && !hrService; attempt++) {
         try { hrService = await server.getPrimaryService(HR_SERVICE); }
-        catch (e) { this.log(`Heart Rate service not ready (${e.message}); retrying…`); await sleep(1000); }
+        catch (e) { this.log(`Heart Rate service not ready (${describe(e, this.step).message}); retrying…`); await sleep(1000); }
       }
       if (!hrService) throw new Error("Band did not expose the Heart Rate service. Is broadcast on?");
+      this.step = "subscribing to heart rate";
       const ch = await hrService.getCharacteristic(HR_MEASUREMENT);
       ch.addEventListener("characteristicvaluechanged", (ev) => {
         this._emit("reading", { ts: Date.now(), ...parseHeartRate(ev.target.value) });
@@ -125,7 +150,7 @@
         await sleep(500);
       } catch (e) {
         // Not fatal: the band may already be broadcasting, or this may be a regular HR strap.
-        this.log(`Could not send broadcast-ON (${e.message}). Continuing with standard HR service.`);
+        this.log(`Could not send broadcast-ON (${describe(e, "turning on broadcast").message}). Continuing with standard HR service.`);
       }
     }
 
