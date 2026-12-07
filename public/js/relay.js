@@ -75,6 +75,7 @@
     $("rrFlag").hidden = rrRecently || now - stats.firstReading < 15000;
     if (r.rr.length && rrState !== true) { if (rrState === false) log("Beat intervals (RR) resumed"); rrState = true; }
     if (!rrRecently && rrState === true) { log("Beat intervals (RR) stopped arriving for 15 s; heart rate still coming in"); rrState = false; }
+    if (!rrRecently && now - stats.firstReading >= 15000 && band && band.nudge) band.nudge().catch(() => {});
     minute.start = minute.start || now;
     minute.packets++; minute.beats += r.rr.length; if (r.rr.length) minute.withRR++;
     if (now - minute.start >= 60000) {

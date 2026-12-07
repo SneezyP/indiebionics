@@ -119,6 +119,7 @@
       const server = await this.device.gatt.connect();
       this.log("GATT connected");
       this.step = "turning on heart-rate broadcast";
+      this.server = server;
       await this._enableBroadcast(server);
       this.step = "finding the Heart Rate service";
       let hrService = null;
@@ -160,6 +161,15 @@
         // Not fatal: the band may already be broadcasting, or this may be a regular HR strap.
         this.log(`Could not send broadcast-ON (${describe(e, "turning on broadcast").message}). Continuing with standard HR service.`);
       }
+    }
+
+    // Re-send broadcast-ON (e.g. when RR stops arriving). Rate-limited to once a minute.
+    async nudge() {
+      if (!this.server || !this.device || !this.device.gatt.connected) return;
+      if (this.lastNudge && Date.now() - this.lastNudge < 60000) return;
+      this.lastNudge = Date.now();
+      this.log("Re-sending broadcast-ON to ask for beat intervals again");
+      await this._enableBroadcast(this.server);
     }
 
     async _onDisconnect() {
