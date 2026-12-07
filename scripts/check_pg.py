@@ -41,7 +41,7 @@ import threading  # noqa: E402
 
 import psycopg  # noqa: E402
 
-from app import metrics, server, synth  # noqa: E402
+from app import history, metrics, server, synth  # noqa: E402
 from app.db import DB  # noqa: E402
 from app.service import Service  # noqa: E402
 import test_api  # noqa: E402
@@ -61,6 +61,7 @@ class CheckDB(DB):
 class PgAPI(test_api.TestAPI):
     @classmethod
     def setUpClass(cls):
+        server.TOKEN = ""                      # the token gate is tested separately
         server.service = Service(CheckDB(url=URL))
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
@@ -69,6 +70,18 @@ class PgAPI(test_api.TestAPI):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+
+    def test_band_memory_batch(self):
+        t0 = int(time.time()) - 3600
+        frames = [history.encode_record(t0 + i, 58 + i % 4, [1010 - i % 9 * 5], counter=i).hex() for i in range(1200)]
+        st = self.call("/api/history/batch", {"frames": frames})
+        self.assertTrue(st["ok"], st)
+        self.assertEqual(st["stored"], 1200)
+        again = self.call("/api/history/batch", {"frames": frames[:100]})      # re-sent batch
+        self.assertTrue(again["ok"])
+        status = self.call("/api/history")
+        self.assertEqual(status["readings"], 1200)
+        self.assertEqual(self.call("/api/history/finish", {"first_ts": st["first_ts"], "last_ts": st["last_ts"]})["nights"], [])
 
     def test_seed_and_clear_samples(self):
         svc = server.service
