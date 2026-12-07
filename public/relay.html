@@ -36,10 +36,25 @@
       <div id="connectError" class="banner warn small" hidden></div>
       <button id="startLive" class="btn primary">Connect band · Live session</button>
       <button id="startSleep" class="btn">Connect band · Sleep (bedside)</button>
+      <button id="syncMemory" class="btn">Sync band memory</button>
+      <p class="muted" style="font-size:12px;margin:4px 0 0">Downloads everything the band recorded while not connected, day and night. About 10 records a second, so a night takes ~45 min. Keep this page open.</p>
       <div class="row-links">
         <a href="#" id="showAll">Band not listed? Show all devices</a>
         <button id="simulate" class="link">Simulate a band (no hardware)</button>
       </div>
+    </section>
+
+    <section id="memory" class="card" hidden>
+      <h2 style="margin-top:0">Band memory</h2>
+      <div id="memStatus">Connecting…</div>
+      <div class="progress"><div id="memBar" style="width:0"></div></div>
+      <dl class="kv">
+        <dt>Downloaded</dt><dd id="memRecords">–</dd>
+        <dt>Up to</dt><dd id="memNewest">–</dd>
+        <dt>Speed</dt><dd id="memRate">–</dd>
+        <dt>Time left</dt><dd id="memEta">–</dd>
+      </dl>
+      <button id="memCancel" class="btn">Cancel</button>
     </section>
 
     <section id="resume" class="card" hidden>
@@ -95,6 +110,7 @@
   <script src="/js/api.js"></script>
   <script src="/js/ble.js"></script>
   <script src="/js/queue.js"></script>
+  <script src="/js/memory.js"></script>
   <script src="/js/relay.js"></script>
 </body>
 </html>

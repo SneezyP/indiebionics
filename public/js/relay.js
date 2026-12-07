@@ -6,6 +6,7 @@
   const FLUSH_MS = { live: 5000, bedside: 30000 };
 
   let band = null;
+  let memory = null;           // band-memory download in progress
   let session = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
   let pending = [];            // readings that arrived before the session id
   let recentRR = [];           // [ts, rr] for the rolling 60 s RMSSD
@@ -43,7 +44,7 @@
     $("sessionInfo").textContent = session
       ? `${session.kind === "bedside" ? "Sleep" : "Live"} session #${session.id} · ${stats.count} readings`
       : "No session";
-    $("controls-idle").hidden = !!session;
+    $("controls-idle").hidden = !!session || !!memory;
     $("controls-active").hidden = !(session && band);
     $("stop").hidden = !session;
     $("bedsideToggle").textContent = document.body.classList.contains("bedside-peek")
@@ -132,7 +133,7 @@
       return `Found the band but couldn't connect (${m}). Close other apps using it and try again.`;
     if (e && e.name === "BluefyError")
       return `${m}. Send this exact message to whoever is helping you debug.`;
-    return `${e && e.name ? e.name + ": " : ""}${m}${e && e.step ? ` (while ${e.step})` : ""}`;
+    return `${e && e.name && e.name !== "Error" ? e.name + ": " : ""}${m}${e && e.step ? ` (while ${e.step})` : ""}`;
   }
 
   function showError(msg) {
@@ -244,7 +245,70 @@
   };
   $("bedside").onclick = () => { document.body.classList.add("bedside-peek"); render(); };
   $("flushNow").onclick = () => flush();
+  // ---- band memory download
+  async function syncMemory() {
+    showError("");
+    log("Opening Bluetooth device list (band memory)…");
+    memory = new PLMemory.BandMemory(log);
+    const setStatus = (t) => ($("memStatus").textContent = t);
+    try {
+      await memory.connect();                       // the picker needs the tap, so it goes first
+      $("memory").hidden = false;
+      $("controls-idle").hidden = true;
+      $("memCancel").hidden = false;
+      setStatus("Pairing and setting the band's clock…");
+      requestWakeLock();
+      const { range } = await memory.prepare();
+      if (range) {
+        const waiting = range.newest - range.trim;
+        setStatus(`${fmt.hm(waiting / 60)} of recordings waiting. Estimated ${fmt.hm(waiting / 10 / 60)} at ~10 records/s.`);
+      } else {
+        setStatus("Downloading…");
+      }
+      let first = null, last = null;
+      const res = await memory.download(async (frames) => {
+        const r = await api("/api/history/batch", { frames });
+        if (r.first_ts) first = Math.min(first || r.first_ts, r.first_ts);
+        if (r.last_ts) last = Math.max(last || 0, r.last_ts);
+        log(`Batch saved: ${r.records} records, ${r.plausible} with heart rate, ${r.off_wrist} off-wrist` +
+            `${r.ok ? "" : ` (decode check failed: versions ${JSON.stringify(r.versions)}, bad time ${r.bad_ts})`}`);
+        return r;
+      }, (p) => {
+        $("memRecords").textContent = `${p.records.toLocaleString()} records · ${p.batches} batches saved`;
+        $("memNewest").textContent = p.newest ? new Date(p.newest * 1000).toLocaleString() : "–";
+        $("memRate").textContent = `${p.rate.toFixed(1)} records/s`;
+        if (range && p.newest) {
+          const span = Math.max(1, range.newest - range.trim);
+          $("memBar").style.width = `${Math.min(100, Math.max(0, (100 * (p.newest - range.trim)) / span)).toFixed(1)}%`;
+          $("memEta").textContent = p.rate > 0 ? fmt.hm(Math.max(0, range.newest - p.newest) / p.rate / 60) : "–";
+        }
+      });
+      log(`Memory sync ${res.why}: ${res.records.toLocaleString()} records in ${res.batches} batches`);
+      setStatus(`Done: ${res.records.toLocaleString()} records saved. Scoring nights…`);
+      $("memBar").style.width = "100%";
+      if (first && last) {
+        const s = await api("/api/history/finish", { first_ts: first, last_ts: last });
+        s.nights.forEach((n) => log(`Night ending ${n.day}: ${fmt.hm(n.sleep_min)} asleep, HRV ${n.hrv} ms, resting HR ${n.resting_hr}`));
+        setStatus(`Done: ${res.records.toLocaleString()} records saved, ${s.nights.length} night(s) scored. Open the dashboard on your computer.`);
+      }
+    } catch (e) {
+      log(`Memory sync failed: ${e && e.name ? e.name + " " : ""}${e && e.message}`);
+      showError(explain(e));
+      setStatus(explain(e));
+    } finally {
+      memory.disconnect();
+      memory = null;
+      if (wakeLock) wakeLock.release().catch(() => {});
+      wakeLock = null;
+      $("memCancel").hidden = true;
+      $("controls-idle").hidden = !!session;
+    }
+  }
+  $("syncMemory").onclick = syncMemory;
+  $("memCancel").onclick = () => memory && memory.cancel && memory.cancel();
+
   $("dashLink").onclick = (e) => {
+    if (memory && !confirm("Leaving this page stops the memory download. What's already saved is kept. Leave anyway?")) { e.preventDefault(); return; }
     if (band && session && !confirm("Opening the dashboard here disconnects the band until you come back and tap Reconnect. Open it anyway?")) e.preventDefault();
   };
 

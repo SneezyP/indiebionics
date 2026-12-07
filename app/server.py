@@ -20,7 +20,7 @@ if hasattr(time, "tzset"):
 
 PUBLIC = os.path.join(ROOT, "public")
 TOKEN = os.environ.get("APP_TOKEN", "")
-MAX_BODY = 5 * 1024 * 1024
+MAX_BODY = 25 * 1024 * 1024        # band-memory batches can be large
 PAGES = {"/": "index.html", "/relay": "relay.html"}
 # Render sets RENDER_GIT_COMMIT. Stamped on pages and script URLs so phones never run stale JS.
 VERSION = (os.environ.get("RENDER_GIT_COMMIT") or "dev")[:7]
@@ -86,6 +86,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, service.live(q("since")))
             if method == "GET" and path == "/api/sleep":
                 return self._json(200, service.sleep(q("day")))
+            if method == "GET" and path == "/api/history":
+                return self._json(200, service.history_status())
             if method == "GET" and path == "/api/trends":
                 return self._json(200, service.trends(int(q("days", 30))))
             if method == "POST":
@@ -96,6 +98,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, service.end_session(int(body["id"])))
                 if path == "/api/readings":
                     return self._json(200, service.add_readings(int(body["session_id"]), body.get("readings", [])))
+                if path == "/api/history/batch":
+                    return self._json(200, service.add_history_batch(body.get("frames", [])))
+                if path == "/api/history/finish":
+                    return self._json(200, {"nights": service.score_history(int(body["first_ts"]),
+                                                                            int(body["last_ts"]))})
                 if path == "/api/sample/clear":
                     return self._json(200, service.clear_samples())
             return self._json(404, {"error": "not found"})

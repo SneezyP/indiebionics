@@ -46,6 +46,11 @@ CREATE TABLE IF NOT EXISTS daily_metrics (
     detail TEXT,                     -- JSON breakdown of the recovery score
     is_sample INTEGER DEFAULT 0,
     updated_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS history_raw (
+    id {pk},
+    received_at BIGINT NOT NULL,
+    frame TEXT NOT NULL              -- hex, kept so history can be re-decoded later
 )
 """
 

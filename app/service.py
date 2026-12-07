@@ -1,12 +1,15 @@
 """Application logic between the HTTP layer and the database."""
 import json
+import statistics
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from . import metrics
+from . import history, metrics
 
 STALE_MS = 45 * 60 * 1000          # an open session with no data for 45 min is closed
 LIVE_WINDOW_MS = 10 * 60 * 1000
+RAW_KEEP_PER_BATCH = 50            # sample of raw history frames archived per batch
+NIGHT_START_H, NIGHT_END_H = 20, 12  # band-memory nights are scored 8 pm -> noon
 
 
 def now_ms():
@@ -86,9 +89,11 @@ class Service:
         return {"detected": True, "day": local_day(result["wake"]),
                 "sleep_min": result["sleep_min"], "hrv": result["hrv"], "resting_hr": result["resting_hr"]}
 
-    def store_night(self, r, session_id=None, is_sample=0):
+    def store_night(self, r, session_id=None, is_sample=0, per_day=False):
         day = local_day(r["wake"])
-        if session_id is not None:
+        if session_id is not None and per_day:     # band-memory session: one row per night
+            self.db.execute("DELETE FROM sleep_sessions WHERE session_id = ? AND day = ?", (session_id, day))
+        elif session_id is not None:
             self.db.execute("DELETE FROM sleep_sessions WHERE session_id = ?", (session_id,))
         sid = self.db.insert(
             "INSERT INTO sleep_sessions (session_id, day, onset, wake, in_bed_min, sleep_min, awake_min, "
@@ -127,6 +132,66 @@ class Service:
             (day, sleep["id"], sleep["resting_hr"], sleep["hrv"], sleep["sleep_min"], rec["sleep_need_min"],
              rec["score"], rec["zone"], json.dumps(rec), sleep["is_sample"], now_ms()))
         return rec
+
+    # --------------------------------------------------------- band memory
+    def history_session(self):
+        """All downloaded band memory lives in one session, so re-downloads de-duplicate."""
+        s = self.db.one("SELECT id FROM sessions WHERE kind = 'history'")
+        if s:
+            return s["id"]
+        t = now_ms()
+        return self.db.insert("INSERT INTO sessions (kind, note, started_at, ended_at, processed) "
+                              "VALUES ('history', 'band memory', ?, ?, 1)", (t, t))
+
+    def add_history_batch(self, frames):
+        """Decode and store one batch from the band. stats['ok'] tells the phone
+        whether it is safe to let the band free this batch."""
+        readings, stats = history.decode_batch(frames)
+        stats["ok"] = history.batch_looks_right(stats)
+        sid = self.history_session()
+        rows = [(sid, ts, hr, json.dumps(rr)) for ts, hr, rr in readings]
+        self.db.many("INSERT INTO readings (session_id, ts, hr, rr) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT DO NOTHING", rows)
+        keep = frames if not stats["ok"] else frames[:RAW_KEEP_PER_BATCH]
+        t = now_ms()
+        self.db.many("INSERT INTO history_raw (received_at, frame) VALUES (?, ?)",
+                     [(t, f) for f in keep[:2000]])
+        stats["stored"] = len(rows)
+        return stats
+
+    def score_history(self, first_ts, last_ts):
+        """Score every night (8 pm -> noon, local) that downloaded history touches."""
+        sid = self.history_session()
+        start = datetime.fromtimestamp(first_ts / 1000) - timedelta(hours=NIGHT_END_H)
+        day = start.date()
+        nights = []
+        while True:
+            a = datetime.combine(day, datetime.min.time()) + timedelta(hours=NIGHT_START_H)
+            b = datetime.combine(day + timedelta(days=1), datetime.min.time()) + timedelta(hours=NIGHT_END_H)
+            a_ms, b_ms = int(a.timestamp() * 1000), int(b.timestamp() * 1000)
+            if a_ms > last_ts:
+                break
+            day += timedelta(days=1)
+            rows = self.db.all("SELECT ts, hr, rr FROM readings WHERE session_id = ? AND ts >= ? AND ts < ? "
+                               "ORDER BY ts", (sid, a_ms, b_ms))
+            if len(rows) < 2 * 3600:             # need 2+ hours of the night
+                continue
+            readings = [(r["ts"], r["hr"], json.loads(r["rr"] or "[]")) for r in rows]
+            evening = [hr for ts, hr, _ in readings if hr and ts < a_ms + 3 * 3600 * 1000]
+            awake_ref = statistics.median(evening) if len(evening) >= 600 else None
+            r = metrics.analyze_night(readings, awake_ref=awake_ref)
+            if not r:
+                continue
+            self.store_night(r, session_id=sid, per_day=True)
+            nights.append({"day": local_day(r["wake"]), "sleep_min": r["sleep_min"],
+                           "hrv": r["hrv"], "resting_hr": r["resting_hr"]})
+        return nights
+
+    def history_status(self):
+        sid = self.history_session()
+        r = self.db.one("SELECT COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last FROM readings "
+                        "WHERE session_id = ?", (sid,))
+        return {"readings": r["n"], "first_ts": r["first"], "last_ts": r["last"]}
 
     def clear_samples(self):
         days = [d["day"] for d in self.db.all("SELECT DISTINCT day FROM sleep_sessions WHERE is_sample = 1")]

@@ -55,6 +55,15 @@ Free Render instances sleep after ~15 idle minutes. The first request takes ~30â
 
 "Simulate a band" on the relay page streams synthetic data through the same path. It's useful as a demo backup.
 
+### Band memory (no gaps)
+The band records one record per second to its own memory whether or not a phone is connected.
+**Sync band memory** on the relay page downloads it, so bandâ†’phone dropouts no longer leave gaps, and daytime is covered too.
+- Pairs with the band (accept the iOS pairing prompt if shown), sets its clock, shows how much is waiting, then downloads batch by batch.
+- The band sends history at roughly 10 records/s, so one night takes ~45 min and a full day ~2.5 h. Keep the page open and in front; the screen is kept awake.
+- A batch is only confirmed to the band (letting it free that memory) after the server has stored it **and** it decodes as plausible heart rate. Otherwise the sync stops and the data stays on the band. A sample of raw frames is archived in `history_raw` so history can be re-decoded later.
+- Afterwards every night it touched is scored over 8 pmâ€“noon, using your evening heart rate as the awake reference.
+- Don't connect the band to the official WHOOP app again: it can update the firmware, and newer firmware has started blocking open-source access on WHOOP 5.0.
+
 ## Layout
 | Path | What |
 |---|---|
@@ -64,6 +73,7 @@ Free Render instances sleep after ~15 idle minutes. The first request takes ~30â
 | `app/db.py` | SQLite / Postgres layer |
 | `app/synth.py` | synthetic overnight data (tests, seed) |
 | `public/relay.html`, `public/js/ble.js`, `queue.js`, `relay.js` | phone page: Bluetooth, durable upload queue, bedside mode |
+| `public/js/memory.js`, `app/history.py` | band memory download (phone) and decoding (server) |
 | `public/index.html`, `public/js/dashboard.js` | Today / Live / Sleep / Trends |
 | `scripts/seed.py` | sample history |
 
@@ -73,5 +83,6 @@ Free Render instances sleep after ~15 idle minutes. The first request takes ~30â
 - On synthetic nights, detected sleep is usually within a few minutes of the truth, and up to ~45 min off on harder nights. Real nights will be noisier.
 
 ## Backlog
-- Download the band's onboard memory in the morning, so no phone is needed overnight and accelerometer and skin temp become available. See johnmiddleton12/wearable `FINDINGS.md`. Estimated ~40â€“55% chance of working, ~2h+.
+- Use the accelerometer and skin-temperature fields that come with band memory (decoded, not yet used).
+- Daytime heart-rate view from band memory.
 - Import a WHOOP data-export CSV.

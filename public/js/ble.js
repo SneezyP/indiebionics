@@ -39,6 +39,7 @@
   }
   function buildCommand(seq, cmd, payload) {
     const body = [PACKET_TYPE_COMMAND, seq & 0xff, cmd, ...payload];
+    while (body.length % 4) body.push(0);            // payload is padded to 4 bytes
     const len = body.length + 4;
     const lenBytes = [len & 0xff, (len >> 8) & 0xff];
     const c = crc32(body);
@@ -215,5 +216,5 @@
     async disconnect() { clearInterval(this.timer); this.dispatchEvent(new CustomEvent("status", { detail: "disconnected" })); }
   }
 
-  window.PLBle = { WhoopBand, SimulatedBand, buildCommand, broadcastPacket, parseHeartRate, crc8, crc32, hex };
+  window.PLBle = { WhoopBand, SimulatedBand, buildCommand, broadcastPacket, parseHeartRate, crc8, crc32, hex, describe };
 })();
