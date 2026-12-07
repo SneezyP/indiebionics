@@ -33,6 +33,7 @@
     </section>
 
     <section id="controls-idle" class="card">
+      <div id="connectError" class="banner warn small" hidden></div>
       <button id="startLive" class="btn primary">Connect band · Live session</button>
       <button id="startSleep" class="btn">Connect band · Sleep (bedside)</button>
       <div class="row-links">
@@ -77,6 +78,17 @@
     <div class="bedside-hint">Recording sleep · keep this page open · tap for controls</div>
   </div>
 
+  <script>
+    // Surface page errors where you can see them (on a phone there is no console).
+    function plPageError(msg) {
+      const el = document.getElementById("connectError");
+      el.textContent = "Page error: " + msg; el.hidden = false;
+      const log = document.getElementById("log");
+      log.textContent = "Page error: " + msg + "\n" + log.textContent;
+    }
+    window.addEventListener("error", (e) => plPageError(e.message));
+    window.addEventListener("unhandledrejection", (e) => plPageError((e.reason && e.reason.message) || e.reason));
+  </script>
   <script src="/js/api.js"></script>
   <script src="/js/ble.js"></script>
   <script src="/js/queue.js"></script>

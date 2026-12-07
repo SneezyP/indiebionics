@@ -103,7 +103,28 @@
     flushTimer = setInterval(flush, FLUSH_MS[session ? session.kind : "live"]);
   }
 
+  // Plain-language reasons for the errors Web Bluetooth throws.
+  function explain(e) {
+    const m = e && e.message ? e.message : String(e);
+    if (e && e.name === "NotFoundError")
+      return "No device was picked. The list closed, or the band wasn't found. Make sure nRF Connect is fully closed (it holds the band), the band is on your wrist, and try again.";
+    if (/gesture/i.test(m))
+      return "The browser didn't count that as a tap. Tap the button again.";
+    if (e && (e.name === "SecurityError" || e.name === "NotAllowedError"))
+      return `Bluetooth was blocked (${m}). In iPhone Settings → Bluefy, turn Bluetooth on, then reload this page.`;
+    if (e && e.name === "NetworkError")
+      return `Found the band but couldn't connect (${m}). Close other apps using it and try again.`;
+    return `${e && e.name ? e.name + ": " : ""}${m}`;
+  }
+
+  function showError(msg) {
+    $("connectError").textContent = msg;
+    $("connectError").hidden = !msg;
+  }
+
   async function connect(kind, opts = {}) {
+    showError("");
+    if (!opts.simulate) log(`Opening Bluetooth device list${opts.showAll ? " (all devices)" : ""}…`);
     try {
       band = opts.simulate ? new PLBle.SimulatedBand(log) : new PLBle.WhoopBand(log);
       band.addEventListener("status", (e) => setStatus(e.detail));
@@ -121,7 +142,8 @@
       startFlushing();
       if (session.kind === "bedside") enterBedside();
     } catch (e) {
-      log(`Connect failed: ${e.message}`);
+      log(`Connect failed: ${e && e.name ? e.name + " " : ""}${e && e.message}`);
+      showError(explain(e));
       band = null;
       setStatus("disconnected");
     }
@@ -206,6 +228,7 @@
 
   if (!PLBle.WhoopBand.supported()) {
     $("noBle").hidden = false;
+    showError("This browser has no Web Bluetooth. On iPhone, open this page in the Bluefy app.");
     log("This browser has no Web Bluetooth. On iPhone open this page in the Bluefy app.");
   }
   setInterval(render, 5000);
