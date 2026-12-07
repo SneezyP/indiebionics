@@ -22,6 +22,8 @@ PUBLIC = os.path.join(ROOT, "public")
 TOKEN = os.environ.get("APP_TOKEN", "")
 MAX_BODY = 5 * 1024 * 1024
 PAGES = {"/": "index.html", "/relay": "relay.html"}
+# Render sets RENDER_GIT_COMMIT. Stamped on pages and script URLs so phones never run stale JS.
+VERSION = (os.environ.get("RENDER_GIT_COMMIT") or "dev")[:7]
 
 service = None
 
@@ -62,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         qs = parse_qs(url.query)
         if url.path == "/healthz":
-            return self._json(200, {"ok": True})
+            return self._json(200, {"ok": True, "version": VERSION})
         if url.path.startswith("/api/"):
             return self._api("GET", url.path, qs)
         self._static(url.path)
@@ -114,7 +116,12 @@ class Handler(BaseHTTPRequestHandler):
         if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
             ctype += "; charset=utf-8"
         with open(full, "rb") as f:
-            self._send(200, f.read(), ctype)
+            body = f.read()
+        if full.endswith(".html"):
+            body = (body.replace(b'.js"></script>', f'.js?v={VERSION}"></script>'.encode())
+                        .replace(b'.css">', f'.css?v={VERSION}">'.encode())
+                        .replace(b"{{VERSION}}", VERSION.encode()))
+        self._send(200, body, ctype)
 
 
 def main():
