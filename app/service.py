@@ -10,6 +10,7 @@ STALE_MS = 45 * 60 * 1000          # an open session with no data for 45 min is 
 LIVE_WINDOW_MS = 10 * 60 * 1000
 RAW_KEEP_PER_BATCH = 50            # sample of raw history frames archived per batch
 NIGHT_START_H, NIGHT_END_H = 20, 12  # band-memory nights are scored 8 pm -> noon
+SERIES = {"60m": (3600 * 1000, 60 * 1000), "24h": (24 * 3600 * 1000, 5 * 60 * 1000)}   # span, bucket
 
 
 def now_ms():
@@ -236,6 +237,41 @@ class Service:
             v = metrics.rmssd(rr) if len(rr) >= 20 else None
             points.append({"ts": ts, "hr": hr, "rmssd": round(v, 1) if v else None})
         return {"session": s, "points": points, "last_ts": last, "server_now": now_ms()}
+
+    def series(self, rng="60m", end=None):
+        """HR and HRV over the last hour (1-min buckets) or day (5-min buckets), from every
+        source: live, bedside and band memory. One reading per second, so overlapping
+        sources aren't double-counted; buckets with no data are null (a gap, not a line)."""
+        if rng not in SERIES:
+            raise ValueError("range must be 60m or 24h")
+        span, bucket = SERIES[rng]
+        end = int(end or now_ms())
+        start = end - span
+        start -= start % bucket
+        rows = self.db.all("SELECT ts, hr, rr FROM readings WHERE ts >= ? AND ts < ? ORDER BY ts", (start, end))
+        n = (end - start + bucket - 1) // bucket
+        hrs = [[] for _ in range(n)]
+        beats = [[] for _ in range(n)]
+        seen = set()
+        for r in rows:
+            sec = r["ts"] // 1000
+            if sec in seen:
+                continue
+            seen.add(sec)
+            b = (r["ts"] - start) // bucket
+            if r["hr"]:
+                hrs[b].append(r["hr"])
+            rr = json.loads(r["rr"] or "[]")
+            if rr:
+                beats[b].append((sec, rr))
+        points = []
+        for b in range(n):
+            hrv = metrics.rmssd_runs(beats[b])
+            points.append({"t": start + b * bucket,
+                           "hr": round(sum(hrs[b]) / len(hrs[b]), 1) if hrs[b] else None,
+                           "hrv": round(hrv, 1) if hrv else None})
+        return {"range": rng, "start": start, "end": end, "bucket_ms": bucket,
+                "readings": len(seen), "points": points}
 
     def sleep(self, day=None):
         days = [r["day"] for r in self.db.all(

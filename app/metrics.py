@@ -37,6 +37,29 @@ def clean_rr(rr):
     return [x for x, keep in zip(rr, _artifact_mask(rr)) if keep]
 
 
+def rmssd_runs(records, max_gap_s=1, min_pairs=10):
+    """RMSSD from [(second, [rr...]), ...] where beat data can have holes.
+
+    Beats are only paired within runs of records at most `max_gap_s` apart, so a
+    stretch with no beat data never turns into one giant fake difference.
+    """
+    sq, run, last = [], [], None
+
+    def close(run):
+        if len(run) >= 3:
+            mask = _artifact_mask(run)
+            sq.extend((run[i + 1] - run[i]) ** 2 for i in range(len(run) - 1) if mask[i] and mask[i + 1])
+
+    for sec, rr in records:
+        if last is not None and sec - last > max_gap_s:
+            close(run)
+            run = []
+        run.extend(rr)
+        last = sec
+    close(run)
+    return math.sqrt(sum(sq) / len(sq)) if len(sq) >= min_pairs else None
+
+
 def rmssd(rr, clean=True):
     """Root mean square of successive differences (ms), the standard short-term HRV metric.
 

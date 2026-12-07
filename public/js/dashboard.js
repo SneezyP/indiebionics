@@ -21,6 +21,12 @@
   ];
   const charts = {};
   let liveTimer = null, liveSince = null, livePoints = [];
+  let seriesTimer = null, liveRange = localStorage.getItem("pl_live_range") || "60m";
+  const RANGES = {
+    "10m": { label: "last 10 minutes", note: "Second by second from the session recording now, HRV over a rolling 60 s." },
+    "60m": { label: "last 60 minutes", note: "1-minute averages from all recordings: live, bedside and band memory.", refresh: 15000 },
+    "24h": { label: "last 24 hours", note: "5-minute averages from all recordings: live, bedside and band memory.", refresh: 60000 },
+  };
   let sleepDays = [], sleepIdx = 0;
 
   // ---------------------------------------------------------------- charts
@@ -149,29 +155,65 @@
       $("lHr").textContent = last ? last.hr : "–";
       const lastHrv = [...livePoints].reverse().find((p) => p.rmssd != null);
       $("lHrv").textContent = lastHrv ? Math.round(lastHrv.rmssd) : "–";
+      if (liveRange !== "10m") return;                     // the 60 min / 24 h charts come from loadSeries
       const end = data.last_ts || Date.now();
       const first = livePoints.length ? livePoints[0].ts : cutoff;
-      renderLiveCharts(Math.min(Math.max(cutoff, first), end - 2 * 60000), end);  // at least a 2-min window
+      renderLiveCharts(livePoints.map((p) => ({ x: p.ts, y: p.hr })), livePoints.map((p) => ({ x: p.ts, y: p.rmssd })),
+        Math.min(Math.max(cutoff, first), end - 2 * 60000), end);  // at least a 2-min window
     } catch (e) { showError(e); }
   }
-  function renderLiveCharts(min, max) {
-    const hr = livePoints.map((p) => ({ x: p.ts, y: p.hr }));
-    const hrv = livePoints.map((p) => ({ x: p.ts, y: p.rmssd }));
+  async function loadSeries() {
+    try {
+      const data = await api(`/api/series?range=${liveRange}`);
+      const mid = data.bucket_ms / 2;
+      renderLiveCharts(data.points.map((p) => ({ x: p.t + mid, y: p.hr })), data.points.map((p) => ({ x: p.t + mid, y: p.hrv })),
+        data.start, data.end, data.bucket_ms);
+      $("liveRangeNote").textContent = data.readings
+        ? RANGES[liveRange].note
+        : `No recordings in the ${RANGES[liveRange].label}. Start a session on the Record tab, or sync band memory.`;
+    } catch (e) { showError(e); }
+  }
+  // A point with no neighbours would be invisible in a line chart, so give lone points a dot.
+  const lonePoint = (ctx) => {
+    const d = ctx.dataset.data, i = ctx.dataIndex, empty = (j) => j < 0 || j >= d.length || d[j].y == null;
+    return d[i] && d[i].y != null && empty(i - 1) && empty(i + 1) ? 3 : 0;
+  };
+  function renderLiveCharts(hr, hrv, min, max, bucket = 0) {
+    const title = (it) => {
+      const t = it[0].parsed.x - bucket / 2;
+      return bucket ? `${fmt.time(t)}–${fmt.time(t + bucket)}` : fmt.time(t);
+    };
     for (const [id, data, color, label] of [["chartLiveHr", hr, C.hr, "HR"], ["chartLiveHrv", hrv, C.hrv, "HRV"]]) {
       if (charts[id]) {
         charts[id].data.datasets[0].data = data;
         charts[id].options.scales.x.min = min;
         charts[id].options.scales.x.max = max;
+        charts[id].options.plugins.tooltip.callbacks.title = title;
         charts[id].update("none");
       } else {
-        draw(id, { type: "line", data: { datasets: [line(label, data, color, { tension: 0.3 })] },
+        draw(id, { type: "line", data: { datasets: [line(label, data, color, { tension: 0.3, pointRadius: lonePoint })] },
           options: baseOptions({ scales: { x: timeAxis(min, max), y: baseOptions().scales.y },
-            plugins: { tooltip: { callbacks: { title: (it) => fmt.time(it[0].parsed.x) } } } }) });
+            plugins: { tooltip: { backgroundColor: "#000", borderColor: C.axis, borderWidth: 1, padding: 10, callbacks: { title } } } }) });
       }
     }
   }
-  function startLive() { stopLive(); liveSince = null; livePoints = []; pollLive(); liveTimer = setInterval(pollLive, 2000); }
-  function stopLive() { clearInterval(liveTimer); liveTimer = null; }
+  function setRange(r) {
+    liveRange = RANGES[r] ? r : "60m";
+    localStorage.setItem("pl_live_range", liveRange);
+    document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("active", b.dataset.range === liveRange));
+    document.querySelectorAll(".rangeLabel").forEach((el) => (el.textContent = RANGES[liveRange].label));
+    $("liveRangeNote").textContent = RANGES[liveRange].note;
+  }
+  function startLive() {
+    stopLive();
+    setRange(liveRange);
+    liveSince = null; livePoints = [];
+    pollLive();
+    liveTimer = setInterval(pollLive, 2000);                // headline numbers always stay live
+    if (liveRange !== "10m") { loadSeries(); seriesTimer = setInterval(loadSeries, RANGES[liveRange].refresh); }
+  }
+  function stopLive() { clearInterval(liveTimer); clearInterval(seriesTimer); liveTimer = seriesTimer = null; }
+  document.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => { setRange(b.dataset.range); startLive(); }));
 
   // ----------------------------------------------------------------- SLEEP
   async function loadSleep(day) {

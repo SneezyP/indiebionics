@@ -86,6 +86,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, service.live(q("since")))
             if method == "GET" and path == "/api/sleep":
                 return self._json(200, service.sleep(q("day")))
+            if method == "GET" and path == "/api/series":
+                return self._json(200, service.series(q("range", "60m")))
             if method == "GET" and path == "/api/history":
                 return self._json(200, service.history_status())
             if method == "GET" and path == "/api/trends":

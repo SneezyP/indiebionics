@@ -94,8 +94,12 @@
           <div class="stat"><h2>Session</h2><div class="value" style="font-size:20px" id="lSession">–</div><div class="sub" id="lAge"></div></div>
         </div>
       </div>
-      <div class="card"><h2>Heart rate (bpm) · last 10 minutes</h2><div class="chart"><canvas id="chartLiveHr"></canvas></div></div>
-      <div class="card"><h2>HRV, RMSSD (ms) · last 10 minutes</h2><div class="chart"><canvas id="chartLiveHrv"></canvas></div>
+      <div class="seg" role="group" aria-label="Chart range">
+        <button data-range="10m">10 min</button><button data-range="60m">60 min</button><button data-range="24h">24 h</button>
+      </div>
+      <p id="liveRangeNote" class="muted" style="font-size:13px;margin:0 0 12px"></p>
+      <div class="card"><h2>Heart rate (bpm) · <span class="rangeLabel">last 10 minutes</span></h2><div class="chart"><canvas id="chartLiveHr"></canvas></div></div>
+      <div class="card"><h2>HRV, RMSSD (ms) · <span class="rangeLabel">last 10 minutes</span></h2><div class="chart"><canvas id="chartLiveHrv"></canvas></div>
         <p class="muted" style="font-size:13px">Try it: breathe slowly (in 5 s, out 5 s) for a minute and watch HRV climb.</p></div>
     </section>
 

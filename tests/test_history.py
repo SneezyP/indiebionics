@@ -92,5 +92,38 @@ class TestHistoryNights(unittest.TestCase):
         tmp.cleanup()
 
 
+class TestSeries(unittest.TestCase):
+    def test_series_merges_sources_without_double_counting(self):
+        tmp = tempfile.TemporaryDirectory()
+        svc = Service(DB(url="", path=os.path.join(tmp.name, "t.db")))
+        now = int(time.time() * 1000)
+        start = now - 10 * 60 * 1000
+        live = synth.live_stream(random.Random(2), start, 600, hr=70, hrv=40)
+        s = svc.start_session("live")
+        svc.add_readings(s["id"], [{"ts": t, "hr": h, "rr": r} for t, h, r in live])
+        # band memory covering the same 10 minutes (one record per second)
+        per_sec = {}
+        for t, h, r in live:
+            per_sec.setdefault(t // 1000, (h, []))[1].extend(r)
+        svc.add_history_batch([history.encode_record(sec, h, rr[:4]).hex() for sec, (h, rr) in per_sec.items()])
+
+        hour = svc.series("60m", end=now)
+        self.assertEqual(hour["bucket_ms"], 60000)
+        self.assertLessEqual(hour["readings"], 601)                 # each second counted once
+        filled = [p for p in hour["points"] if p["hr"] is not None]
+        self.assertTrue(10 <= len(filled) <= 11, len(filled))
+        self.assertIsNone(hour["points"][0]["hr"])                  # nothing recorded 50+ min ago -> gap
+        hrvs = [p["hrv"] for p in filled if p["hrv"]]
+        self.assertGreaterEqual(len(hrvs), 8)
+        self.assertAlmostEqual(sorted(hrvs)[len(hrvs) // 2], 40, delta=12)
+
+        day = svc.series("24h", end=now)
+        self.assertEqual(day["bucket_ms"], 300000)
+        self.assertTrue(288 <= len(day["points"]) <= 289)
+        with self.assertRaises(ValueError):
+            svc.series("7d")
+        tmp.cleanup()
+
+
 if __name__ == "__main__":
     unittest.main()
