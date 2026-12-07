@@ -129,8 +129,16 @@
       if (!hrService) throw new Error("Band did not expose the Heart Rate service. Is broadcast on?");
       this.step = "subscribing to heart rate";
       const ch = await hrService.getCharacteristic(HR_MEASUREMENT);
+      let logged = 0;
       ch.addEventListener("characteristicvaluechanged", (ev) => {
-        this._emit("reading", { ts: Date.now(), ...parseHeartRate(ev.target.value) });
+        const dv = ev.target.value;
+        const r = parseHeartRate(dv);
+        if (logged < 5) {      // raw bytes of the first few packets, for debugging
+          logged++;
+          const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+          this.log(`Packet ${hex(bytes)} → HR ${r.hr}, RR [${r.rr.join(", ")}]`);
+        }
+        this._emit("reading", { ts: Date.now(), ...r });
       });
       await ch.startNotifications();
       this.retry = 0;

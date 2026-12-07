@@ -10,7 +10,7 @@
   let pending = [];            // readings that arrived before the session id
   let recentRR = [];           // [ts, rr] for the rolling 60 s RMSSD
   let flushTimer = null, wakeLock = null, lastUpload = null, flushing = false;
-  let stats = { count: 0, min: null, max: null, started: null };
+  let stats = { count: 0, min: null, max: null, started: null, firstReading: null, withRR: 0 };
 
   function log(msg) {
     const line = `${new Date().toLocaleTimeString()}  ${msg}`;
@@ -66,7 +66,12 @@
     const v = recentRR.length >= 20 ? rmssd(recentRR.map(([, x]) => x)) : null;
     $("hrv").textContent = v ? Math.round(v) : "–";
     $("contact").hidden = r.contact !== false;
-    $("rrFlag").hidden = r.rr.length > 0 || stats.count < 10;
+    // Not every 1-second packet carries a finished beat, so judge RR over a window.
+    stats.firstReading = stats.firstReading || now;
+    if (r.rr.length) stats.withRR++;
+    const rrRecently = recentRR.some(([t]) => t > now - 15000);
+    $("rrFlag").hidden = rrRecently || now - stats.firstReading < 15000;
+    $("rrCount").textContent = `${recentRR.length} beats in last 60 s · ${stats.withRR} of ${stats.count} packets had RR`;
     const item = { ts: r.ts, hr: r.hr, rr: r.rr };
     if (!session) { pending.push(item); return; }
     await PLQueue.add({ session_id: session.id, ...item });
