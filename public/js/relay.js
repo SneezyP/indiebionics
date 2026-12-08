@@ -245,6 +245,74 @@
   };
   $("bedside").onclick = () => { document.body.classList.add("bedside-peek"); render(); };
   $("flushNow").onclick = () => flush();
+  // ---- band-memory uploads. Each batch is saved on the phone, then the band is told
+  // it may free it, so the band never waits on the server. Saved batches upload in
+  // the background, oldest first, and are deleted here once the server has them.
+  const histQ = PLQueue.store("history");
+  const RANGE_KEY = "pl_hist_range";            // uploaded history not yet scored into nights
+  let uploader = null, uploadStopped = null;
+  const histRange = () => JSON.parse(localStorage.getItem(RANGE_KEY) || "null");
+  function widenRange(a, b) {
+    if (!a || !b) return;
+    const r = histRange();
+    localStorage.setItem(RANGE_KEY, JSON.stringify(r ? { first: Math.min(r.first, a), last: Math.max(r.last, b) } : { first: a, last: b }));
+  }
+  async function showPending() {
+    const n = await histQ.count();
+    $("memPending").textContent = n ? `${n} batch${n === 1 ? "" : "es"} on this phone` : "none";
+    return n;
+  }
+  const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // Resolves when nothing is left to upload; rejects if the server refuses outright.
+  function uploadHistory() {
+    if (!uploader) uploader = (async () => {
+      let errors = 0;
+      uploadStopped = null;
+      for (;;) {
+        const [item] = await histQ.oldest(1);
+        if (!item) break;
+        let r;
+        try {
+          r = await api("/api/history/batch", { frames: item.frames });
+        } catch (e) {
+          if (e.status >= 400 && e.status < 500) throw (uploadStopped = e);   // won't fix itself
+          errors++;
+          log(`Band-memory upload failed (${e.message}); retrying. The data is safe on this phone.`);
+          await sleepMs(Math.min(60000, 2000 * 2 ** Math.min(errors, 5)));
+          continue;
+        }
+        errors = 0;
+        widenRange(r.first_ts, r.last_ts);
+        log(`Uploaded: ${r.records} records, ${r.plausible} with heart rate` +
+            `${r.sensor ? `, ${r.sensor} sensor bursts skipped` : ""}${r.archived ? `, ${r.archived} new-format records kept raw (v${r.new_versions.join(", v")})` : ""}` +
+            `${r.ok ? "" : ` (server flagged it; raw packets kept for later: versions ${JSON.stringify(r.versions)}, unknown ${r.unknown}, bad time ${r.bad_ts})`}`);
+        await histQ.remove([item.k]);
+        showPending();
+      }
+    })().finally(() => { uploader = null; });
+    return uploader;
+  }
+
+  async function scoreHistory() {
+    const r = histRange();
+    if (!r) return null;
+    const s = await api("/api/history/finish", { first_ts: r.first, last_ts: r.last });
+    localStorage.removeItem(RANGE_KEY);
+    s.nights.forEach((n) => log(`Night ending ${n.day}: ${fmt.hm(n.sleep_min)} asleep, HRV ${n.hrv} ms, resting HR ${n.resting_hr}`));
+    return s;
+  }
+
+  // Finish uploading in the background (after a cancel, a failure, or a reload).
+  function uploadInBackground() {
+    return uploadHistory().then(scoreHistory).then((s) => {
+      if (s && !memory) $("memStatus").textContent = `Uploads finished${s.nights.length ? `, ${s.nights.length} night(s) scored` : ""}.`;
+    }).catch((e) => {
+      log(`Band-memory upload stopped: ${e.message}. The batches stay on this phone; reload to retry.`);
+      if (!memory) $("memStatus").textContent = `Upload stopped (${e.message}). The data is safe on this phone; reload to retry.`;
+    });
+  }
+
   // ---- band memory download
   async function syncMemory() {
     showError("");
@@ -265,14 +333,10 @@
       } else {
         setStatus("Downloading…");
       }
-      let first = null, last = null;
-      const res = await memory.download(async (frames) => {
-        const r = await api("/api/history/batch", { frames });
-        if (r.first_ts) first = Math.min(first || r.first_ts, r.first_ts);
-        if (r.last_ts) last = Math.max(last || 0, r.last_ts);
-        log(`Batch saved: ${r.frames} packets ${JSON.stringify(r.types)}, ${r.records} records, ${r.plausible} with heart rate, ` +
-            `${r.off_wrist} off-wrist${r.sensor ? `, ${r.sensor} sensor bursts skipped` : ""}${r.archived ? `, ${r.archived} new-format records kept raw (v${r.new_versions.join(", v")})` : ""}${r.ok ? "" : ` (NOT confirmed to band: versions ${JSON.stringify(r.versions)}, unknown ${r.unknown}, bad time ${r.bad_ts})`}`);
-        return r;
+      const res = await memory.download(async (frames, st) => {
+        await histQ.add({ frames, at: Date.now(), first: st.firstTs, last: st.lastTs });   // durable before the ack
+        showPending();
+        uploadHistory().catch(() => {});                 // a refusal is reported when the band is done
       }, (p) => {
         $("memRecords").textContent = `${p.records.toLocaleString()} records · ${p.batches} batches saved`;
         $("memNewest").textContent = p.newest ? new Date(p.newest * 1000).toLocaleString() : "–";
@@ -284,17 +348,19 @@
         }
       });
       log(`Memory sync ${res.why}: ${res.records.toLocaleString()} records in ${res.batches} batches`);
-      setStatus(`Done: ${res.records.toLocaleString()} records saved. Scoring nights…`);
       $("memBar").style.width = "100%";
-      if (first && last) {
-        const s = await api("/api/history/finish", { first_ts: first, last_ts: last });
-        s.nights.forEach((n) => log(`Night ending ${n.day}: ${fmt.hm(n.sleep_min)} asleep, HRV ${n.hrv} ms, resting HR ${n.resting_hr}`));
-        setStatus(`Done: ${res.records.toLocaleString()} records saved, ${s.nights.length} night(s) scored. Open the dashboard on your computer.`);
-      }
+      memory.disconnect();                               // the band is done; free it
+      $("memCancel").hidden = true;
+      const left = await showPending();
+      setStatus(left ? `Band done. Uploading the last ${left} batch${left === 1 ? "" : "es"} from this phone…` : "Band done. Scoring nights…");
+      await uploadHistory();
+      const s = await scoreHistory();
+      setStatus(`Done: ${res.records.toLocaleString()} records saved${s ? `, ${s.nights.length} night(s) scored` : ""}.`);
     } catch (e) {
       log(`Memory sync failed: ${e && e.name ? e.name + " " : ""}${e && e.message}`);
       showError(explain(e));
       setStatus(explain(e));
+      uploadInBackground();                              // whatever the band already sent
     } finally {
       memory.disconnect();
       memory = null;
@@ -309,7 +375,7 @@
 
   // Tabs on this page keep the connection; leaving the page doesn't. Ask first.
   window.addEventListener("beforeunload", (e) => {
-    if (band || memory) { e.preventDefault(); e.returnValue = ""; }
+    if (band || memory || uploader) { e.preventDefault(); e.returnValue = ""; }
   });
 
   if (!PLBle.WhoopBand.supported()) {
@@ -318,6 +384,18 @@
     log("This browser has no Web Bluetooth. On iPhone open this page in the Bluefy app.");
   }
   setInterval(render, 5000);
+
+  // Batches saved on this phone by an earlier sync that didn't finish uploading.
+  showPending().then((n) => {
+    if (n) {
+      log(`${n} band-memory batch${n === 1 ? "" : "es"} from an earlier sync waiting to upload`);
+      $("memory").hidden = false;
+      $("memStatus").textContent = "Uploading band memory saved on this phone…";
+      uploadInBackground();
+    } else if (histRange()) {
+      scoreHistory().catch(() => {});
+    }
+  }).catch((e) => log(`Phone storage unavailable: ${e.message}`));
   render();
   if (session) log(`Unfinished ${session.kind} session #${session.id} found. Tap Resume to keep recording, or Stop to finish it.`);
 })();

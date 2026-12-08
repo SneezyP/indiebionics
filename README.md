@@ -62,7 +62,8 @@ The band records one record per second to its own memory whether or not a phone 
 **Sync band memory** on the relay page downloads it, so band→phone dropouts no longer leave gaps, and daytime is covered too.
 - Pairs with the band (accept the iOS pairing prompt if shown), sets its clock, shows how much is waiting, then downloads batch by batch.
 - The band sends history at roughly 10 records/s, so one night takes ~45 min and a full day ~2.5 h. Keep the page open and in front; the screen is kept awake.
-- A batch is only confirmed to the band (letting it free that memory) after the server has stored it **and** it decodes as plausible heart rate. Otherwise the sync stops and the data stays on the band. A sample of raw frames is archived in `history_raw` so history can be re-decoded later.
+- Each batch is checked on the phone (no damaged packets, no unknown packet types, plausible heart rate; v25 optical bursts are skipped) and saved in the phone's IndexedDB **before** the band is told it may free that memory, so the band never waits on the server. Saved batches upload in the background and are deleted from the phone only once the server has them; if the network drops or the page reloads, they upload on the next visit. A batch that fails the check stops the sync and stays on the band. Raw frames are archived in `history_raw` (in full for batches with unfamiliar record layouts) so history can be re-decoded later.
+- A Live session left running overnight (3+ hours) is sleep-scored like a bedside one.
 - Afterwards every night it touched is scored over 8 pm–noon, using your evening heart rate as the awake reference.
 - Don't connect the band to the official WHOOP app again: it can update the firmware, and newer firmware has started blocking open-source access on WHOOP 5.0.
 

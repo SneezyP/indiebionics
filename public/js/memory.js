@@ -33,6 +33,52 @@
     return { type: inner[0], seq: inner[1], cmd: inner[2], data: inner.slice(3) };
   }
 
+  // Is it safe to tell the band it may free this batch? Same rules as the server's
+  // app/history.py (decode_batch + batch_looks_right), run on the phone so the band
+  // doesn't wait for an upload round trip. The server re-checks and keeps raw bytes.
+  const SENSOR_ONLY = new Set([25]);            // v25 = optical burst, no HR in it
+  function hrRecord(type, version, d) {
+    if (type === 43) {
+      if (d.length < 24) return null;
+      const r = { ts: u32(d, 4), hr: d[14], rr: d[15] > 0 && d[15] <= 4 };
+      return r.ts >= MIN_TS && (r.hr === 0 || (r.hr >= 25 && r.hr <= 220)) ? r : null;
+    }
+    const need = { 12: 85, 24: 85, 10: 1188, 9: 24, 7: 25 }[version];
+    if (need === undefined || d.length < Math.max(16, need)) return null;
+    return { ts: u32(d, 4), hr: version === 7 ? d[24] : d[14], rr: version !== 7 && d[15] > 0 && d[15] <= 4 };
+  }
+  function checkBatch(frames) {
+    const now = Date.now() / 1000;
+    const s = { frames: frames.length, crc: 0, records: 0, good: 0, badTs: 0, undecoded: 0, unknown: 0, sensor: 0,
+                archived: 0, versions: {}, types: {}, firstTs: null, lastTs: null };
+    for (const f of frames) {
+      const p = parse(f);
+      if (!p) { s.crc++; continue; }
+      s.types[p.type] = (s.types[p.type] || 0) + 1;
+      if (p.type === T.EVENT || p.type === 50) continue;
+      if (p.type !== 43 && p.type !== T.HISTORICAL) { s.unknown++; continue; }
+      if (p.type === T.HISTORICAL) {
+        s.versions[p.seq] = (s.versions[p.seq] || 0) + 1;
+        if (SENSOR_ONLY.has(p.seq)) { s.sensor++; continue; }
+      }
+      const r = hrRecord(p.type, p.seq, p.data);
+      if (!r) {
+        const ts = p.data.length >= 8 ? u32(p.data, 4) : 0;
+        if (p.type === T.HISTORICAL && ts >= MIN_TS && ts <= now + 86400) s.archived++;   // kept raw by the server
+        else s.undecoded++;
+        continue;
+      }
+      s.records++;
+      if (r.ts < MIN_TS || r.ts > now + 86400) { s.badTs++; continue; }
+      if (r.hr === 0 || (r.hr >= 25 && r.hr <= 220)) s.good++;
+      s.firstTs = Math.min(s.firstTs ?? r.ts, r.ts);
+      s.lastTs = Math.max(s.lastTs ?? r.ts, r.ts);
+    }
+    s.ok = !s.crc && !s.unknown && !s.undecoded &&
+           (s.records === 0 || (s.good / s.records >= 0.8 && s.badTs / s.records <= 0.2));
+    return s;
+  }
+
   // Big frames arrive split over several notifications; rebuild them by length.
   class Reassembler {
     constructor() { this.buf = new Uint8Array(0); }
@@ -165,7 +211,8 @@
       return { battery, range };
     }
 
-    // ---- download. onBatch(frames) must store them and resolve with the server's stats.
+    // ---- download. onBatch(hexFrames, stats) must store the batch durably (on the
+    // phone) before it resolves; only then is the band told it may free it.
     download(onBatch, onProgress) {
       return new Promise((resolve, reject) => {
         let frames = [], bad = 0, records = 0, batches = 0, first = null, newest = null;
@@ -179,10 +226,10 @@
         this.onData = (f) => {
           last = Date.now();
           const p = parse(f);
-          if (!p) { bad++; frames.push(hex(f)); return; }
+          if (!p) { bad++; frames.push(f); return; }
           if (p.type !== T.METADATA) {
-            frames.push(hex(f));                 // every non-marker packet goes to the server
-            if (p.type !== T.HISTORICAL) return;
+            frames.push(f);                      // every non-marker packet goes to the server
+            if (p.type !== T.HISTORICAL || SENSOR_ONLY.has(p.seq)) return;
             records++;
             if (p.data.length >= 8) {
               const ts = u32(p.data, 4);
@@ -193,12 +240,13 @@
           }
           if (p.type !== T.METADATA) return;
           if (p.cmd === META.END && p.data.length >= 18) {
-            const batch = frames, crcBad = bad, token = Array.from(p.data.slice(10, 18));
+            const batch = frames, token = Array.from(p.data.slice(10, 18));
             frames = []; bad = 0;
             chain = chain.then(async () => {
-              const res = await onBatch(batch);
-              if (crcBad || !res.ok)
-                throw new Error(`Stopped without clearing that batch from the band: ${crcBad ? `${crcBad} damaged packets` : res.unknown || res.undecoded ? `${(res.unknown || 0) + (res.undecoded || 0)} packets in a format the decoder doesn't know yet (types ${JSON.stringify(res.types)}, versions ${JSON.stringify(res.versions)})` : "its data didn't decode as heart rate"}. Nothing was lost.`);
+              const st = checkBatch(batch);
+              if (!st.ok)
+                throw new Error(`Stopped without clearing that batch from the band: ${st.crc ? `${st.crc} damaged packets` : st.unknown || st.undecoded ? `${st.unknown + st.undecoded} packets in a format the decoder doesn't know yet (types ${JSON.stringify(st.types)}, versions ${JSON.stringify(st.versions)})` : "its data didn't decode as heart rate"}. Nothing was lost.`);
+              await onBatch(batch.map(hex), st);               // stored on the phone
               await this.send(C.HISTORY_RESULT, [1, ...token]);    // band may now free this batch
               batches++;
               if (onProgress) onProgress({ records, batches, newest, rate: records / ((Date.now() - t0) / 1000) });
@@ -214,5 +262,5 @@
     }
   }
 
-  window.PLMemory = { BandMemory, Reassembler, parse };
+  window.PLMemory = { BandMemory, Reassembler, parse, checkBatch };
 })();
