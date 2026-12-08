@@ -3,6 +3,7 @@
 //   PLQueue                   live/bedside readings
 //   PLQueue.store("history")  band-memory batches already cleared from the band
 (function () {
+  // "pulselite" is the app's original name; kept so data already queued on phones isn't orphaned.
   const DB_NAME = "pulselite", STORES = ["readings", "history"];
   let dbp = null;
 
@@ -16,7 +17,7 @@
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
-        req.onblocked = () => reject(new Error("Close other PulseLite tabs and reload (storage upgrade blocked)."));
+        req.onblocked = () => reject(new Error("Close other IndieBionics tabs and reload (storage upgrade blocked)."));
       });
     }
     return dbp;

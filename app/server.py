@@ -29,7 +29,7 @@ service = None
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "PulseLite/1.0"
+    server_version = "IndieBionics/1.0"
 
     def log_message(self, fmt, *args):
         if not os.environ.get("QUIET"):
@@ -137,7 +137,7 @@ def main():
     global service
     service = Service(DB())
     port = int(os.environ.get("PORT", 8000))
-    print(f"PulseLite on http://localhost:{port}  (db: {service.db.kind}, token: {'on' if TOKEN else 'off'})")
+    print(f"IndieBionics on http://localhost:{port}  (db: {service.db.kind}, token: {'on' if TOKEN else 'off'})")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 
 

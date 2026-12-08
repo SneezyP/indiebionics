@@ -1,4 +1,4 @@
-# PulseLite
+# IndieBionics
 
 A light, personal take on a recovery wearable app, built for a WHOOP 4.0 with no membership.
 
