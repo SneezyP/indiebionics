@@ -18,6 +18,7 @@ T_METADATA = 49
 T_CONSOLE = 50               # the band's debug text ("BLE: History burst success. Trim: ...")
 
 MIN_TS = 1577836800          # 2020-01-01: anything earlier is an unset strap clock
+SENSOR_ONLY = {25}           # v25 = 24 Hz optical (PPG) burst, no HR/RR in it: known, skipped
 
 
 def crc8(data):
@@ -95,7 +96,7 @@ def decode_batch(hex_frames):
     """
     now = time.time()
     stats = {"frames": 0, "crc_errors": 0, "records": 0, "plausible": 0, "off_wrist": 0,
-             "bad_ts": 0, "undecoded": 0, "unknown": 0, "versions": {}, "types": {}, "first_ts": None, "last_ts": None}
+             "bad_ts": 0, "undecoded": 0, "unknown": 0, "sensor": 0, "archived": 0, "new_versions": [], "versions": {}, "types": {}, "first_ts": None, "last_ts": None}
     readings = []
     for h in hex_frames:
         stats["frames"] += 1
@@ -111,7 +112,17 @@ def decode_batch(hex_frames):
             rec = _decode_raw(d)              # same HR header offsets as the v24 record, if present
         elif ptype == T_HISTORICAL:
             stats["versions"][str(seq)] = stats["versions"].get(str(seq), 0) + 1
+            if seq in SENSOR_ONLY:
+                stats["sensor"] += 1
+                continue
             rec = decode_record(seq, d)
+            if rec is None and len(d) >= 8 and MIN_TS <= _u32(d, 4) <= now + 86400:
+                # A record layout we don't know yet but with a sane timestamp: the server
+                # keeps its raw bytes, so it can be decoded later and need not block.
+                stats["archived"] += 1
+                if seq not in stats["new_versions"]:
+                    stats["new_versions"].append(seq)
+                continue
         else:
             stats["unknown"] += 1
             continue
@@ -145,8 +156,8 @@ def _decode_raw(d):
 def batch_looks_right(stats):
     """True if it is safe to tell the band it may free this batch.
 
-    Anything we can't decode blocks the ack, so the band keeps the data until the
-    decoder understands it (the raw frames are archived for that)."""
+    Damaged or unparseable packets block the ack, so the band keeps the data.
+    Records in an unknown layout don't block: their raw frames are archived."""
     if stats["crc_errors"] or stats["unknown"] or stats["undecoded"]:
         return False
     n = stats["records"]

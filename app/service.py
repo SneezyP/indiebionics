@@ -148,12 +148,12 @@ class Service:
         """Decode and store one batch from the band. stats['ok'] tells the phone
         whether it is safe to let the band free this batch."""
         readings, stats = history.decode_batch(frames)
-        stats["ok"] = history.batch_looks_right(stats)
+        stats["ok"] = history.batch_looks_right(stats) and not (stats["archived"] and len(frames) > 2000)
         sid = self.history_session()
         rows = [(sid, ts, hr, json.dumps(rr)) for ts, hr, rr in readings]
         self.db.many("INSERT INTO readings (session_id, ts, hr, rr) VALUES (?, ?, ?, ?) "
                      "ON CONFLICT DO NOTHING", rows)
-        keep = frames if not stats["ok"] or stats["types"].keys() - {"47", "48", "50"} else frames[:RAW_KEEP_PER_BATCH]
+        keep = frames if not stats["ok"] or stats["archived"] or stats["types"].keys() - {"47", "48", "50"} else frames[:RAW_KEEP_PER_BATCH]
         t = now_ms()
         self.db.many("INSERT INTO history_raw (received_at, frame) VALUES (?, ?)",
                      [(t, f) for f in keep[:2000]])

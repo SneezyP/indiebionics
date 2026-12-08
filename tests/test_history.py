@@ -19,6 +19,9 @@ V12 = ("aa5c00f02f0c053f940900da106966280080545401360195040000000000000000a34cff
        "00004c42144efb3da4a4463f299c0dbff40155023b03530255016004010c020c2000000000000002e8c17c8d")
 END = "aa1c00ab311002a9fc8367205337000000257e00000a0000000000007ac020f8"
 ACK = "aa10005723001701257e00000a00000095660fa4"   # the correct ack for END (seq 0)
+# Captured from our own band (2026-12-07): a v25 optical burst, no HR in it.
+V25 = ("aa50000c2f1900ee770000832a166bc029010031880200d00ada12bc03cd0063fce40437011cfe7300bd0062fbb1ffa3f7c8f4"
+       "91f5a2f70aefbfffee068cff80ff57fb02fd65ff144df43ea00700000003955f10")
 
 
 class TestFrames(unittest.TestCase):
@@ -52,6 +55,19 @@ class TestFrames(unittest.TestCase):
         self.assertTrue(history.batch_looks_right(with_logs))
         _, empty = history.decode_batch([])
         self.assertTrue(history.batch_looks_right(empty))
+
+    def test_sensor_bursts_and_new_layouts_do_not_block(self):
+        _, stats = history.decode_batch([V24, V25, V25])
+        self.assertEqual((stats["sensor"], stats["undecoded"]), (2, 0))
+        self.assertTrue(history.batch_looks_right(stats))
+        ts = int(time.time()) - 60
+        new = history.build_frame(47, 99, 5, bytes(4) + ts.to_bytes(4, "little") + bytes(40)).hex()
+        _, stats = history.decode_batch([V24, new])
+        self.assertEqual((stats["archived"], stats["new_versions"]), (1, [99]))
+        self.assertTrue(history.batch_looks_right(stats))
+        junk = history.build_frame(47, 99, 5, bytes(48)).hex()              # no sane timestamp
+        _, stats = history.decode_batch([V24, junk])
+        self.assertFalse(history.batch_looks_right(stats))
 
     def test_encoder_round_trip(self):
         f = history.encode_record(1765000000, 61, [980, 1002])
