@@ -47,6 +47,9 @@ from app.service import Service  # noqa: E402
 import test_api  # noqa: E402
 
 SCHEMA = "pl_check_" + uuid.uuid4().hex[:8]
+# Neon's pooler shares server connections between clients, so a session-level
+# SET search_path would leak to the live app. Use the direct (unpooled) endpoint.
+DIRECT = URL.replace("-pooler.", ".", 1)
 
 
 class CheckDB(DB):
@@ -62,7 +65,7 @@ class PgAPI(test_api.TestAPI):
     @classmethod
     def setUpClass(cls):
         server.TOKEN = ""                      # the token gate is tested separately
-        server.service = Service(CheckDB(url=URL))
+        server.service = Service(CheckDB(url=DIRECT))
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
@@ -97,14 +100,14 @@ class PgAPI(test_api.TestAPI):
 
 
 def main():
-    host = URL.split("@")[-1].split("/")[0]
+    host = DIRECT.split("@")[-1].split("/")[0]
     print(f"Postgres host: {host}   throwaway schema: {SCHEMA}")
     t0 = time.time()
     try:
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(PgAPI)
         ok = unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
     finally:
-        with psycopg.connect(URL, autocommit=True) as c:
+        with psycopg.connect(DIRECT, autocommit=True) as c:
             c.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
         print(f"Dropped {SCHEMA}.  {time.time() - t0:.1f}s total")
     sys.exit(0 if ok else 1)
