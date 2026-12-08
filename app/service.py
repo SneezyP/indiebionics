@@ -8,6 +8,7 @@ from . import history, metrics
 
 STALE_MS = 45 * 60 * 1000          # an open session with no data for 45 min is closed
 LIVE_WINDOW_MS = 10 * 60 * 1000
+OVERNIGHT_MIN_MS = 3 * 3600 * 1000  # a live session this long is also checked for sleep
 RAW_KEEP_PER_BATCH = 50            # sample of raw history frames archived per batch
 NIGHT_START_H, NIGHT_END_H = 20, 12  # band-memory nights are scored 8 pm -> noon
 SERIES = {"60m": (3600 * 1000, 60 * 1000), "24h": (24 * 3600 * 1000, 5 * 60 * 1000)}   # span, bucket
@@ -55,11 +56,13 @@ class Service:
         s = self.db.one("SELECT * FROM sessions WHERE id = ?", (session_id,))
         if not s:
             raise LookupError("unknown session")
-        last = self.db.one("SELECT MAX(ts) AS ts FROM readings WHERE session_id = ?", (session_id,))
+        last = self.db.one("SELECT MIN(ts) AS first, MAX(ts) AS ts FROM readings WHERE session_id = ?", (session_id,))
         ended = s["ended_at"] or (last and last["ts"]) or now_ms()
         self.db.execute("UPDATE sessions SET ended_at = ? WHERE id = ?", (ended, session_id))
         result = {"id": session_id, "kind": s["kind"], "sleep": None}
-        if s["kind"] == "bedside":
+        # Bedside sessions are nights by definition; a long live session left running
+        # overnight is scored too (analyze_night finds no sleep in a daytime one).
+        if s["kind"] == "bedside" or (s["kind"] == "live" and last["first"] and last["ts"] - last["first"] >= OVERNIGHT_MIN_MS):
             result["sleep"] = self.process_night(session_id)
         self.db.execute("UPDATE sessions SET processed = 1 WHERE id = ?", (session_id,))
         return result

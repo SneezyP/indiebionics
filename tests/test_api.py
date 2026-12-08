@@ -58,6 +58,17 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(len(night["timeline"]["stage"]), len(night["timeline"]["hr"]))
         self.assertEqual(len(self.call("/api/trends")["days"]), 1)
 
+    def test_overnight_live_session_is_scored(self):
+        s = self.call("/api/session/start", {"kind": "live"})
+        bed = int(time.time() * 1000) - 9 * 3600 * 1000
+        readings, truth = synth.night(random.Random(5), bed, sleep_min=400)
+        batch = [{"ts": t, "hr": h, "rr": rr} for t, h, rr in readings]
+        for i in range(0, len(batch), 600):
+            self.call("/api/readings", {"session_id": s["id"], "readings": batch[i: i + 600]})
+        res = self.call("/api/session/end", {"id": s["id"]})
+        self.assertTrue(res["sleep"]["detected"])
+        self.assertLess(abs(res["sleep"]["sleep_min"] - truth["sleep_min"]), 45)
+
     def test_live_endpoint_returns_hrv(self):
         s = self.call("/api/session/start", {"kind": "live"})
         start = int(time.time() * 1000) - 120000
