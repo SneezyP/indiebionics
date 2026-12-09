@@ -35,7 +35,7 @@ To switch broadcast off later, write `aa0800a823090e00cdc99102`.
 2. Push this folder to a GitHub repo.
 3. **Render** (render.com): New → Blueprint → pick the repo. It reads `render.yaml`. Set:
    - `DATABASE_URL` = the Neon string
-   - `APP_TOKEN` = any long random string; it keeps your health data private
+   - `APP_TOKEN` = any long random string; it protects recording and band uploads. The dashboard itself is readable by anyone with the link; add `PRIVATE_READS=1` to require the token for viewing too
    - `TZ` = your time zone (default `America/New_York`)
 4. Optional sample history in the cloud: `DATABASE_URL='…' python3 scripts/seed.py` from your laptop.
    This needs `pip install "psycopg[binary]"` locally.

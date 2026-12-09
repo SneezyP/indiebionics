@@ -12,7 +12,7 @@ services:
         value: 3.12.7
       - key: DATABASE_URL      # Neon connection string (postgresql://...?...sslmode=require)
         sync: false
-      - key: APP_TOKEN         # any long random string; open the app once with ?token=<it>
+      - key: APP_TOKEN         # any long random string; guards writes. Viewing is public unless PRIVATE_READS=1
         sync: false
       - key: TZ                # your time zone, so nights land on the right day
         value: America/New_York

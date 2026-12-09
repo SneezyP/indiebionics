@@ -39,6 +39,22 @@ class TestAPI(unittest.TestCase):
         with urllib.request.urlopen(req) as r:
             return json.loads(r.read())
 
+    def test_token_guards_writes_but_not_reads(self):
+        import urllib.error
+        old, old_private = server.TOKEN, server.PRIVATE_READS
+        server.TOKEN, server.PRIVATE_READS = "secret", False
+        try:
+            self.assertIn("latest", self.call("/api/today"))           # viewing needs no token
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.call("/api/session/start", {"kind": "live"})       # writing does
+            self.assertEqual(e.exception.code, 401)
+            server.PRIVATE_READS = True
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.call("/api/today")
+            self.assertEqual(e.exception.code, 401)
+        finally:
+            server.TOKEN, server.PRIVATE_READS = old, old_private
+
     def test_bedside_night_end_to_end(self):
         s = self.call("/api/session/start", {"kind": "bedside"})
         bed = int(time.time() * 1000) - 9 * 3600 * 1000
