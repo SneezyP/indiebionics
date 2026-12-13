@@ -93,15 +93,53 @@
   // A cancelled picker (NotFoundError) is not retried.
   async function pickBand(filters, optionalServices, log, showAll) {
     const all = { acceptAllDevices: true, optionalServices };
-    if (showAll) return navigator.bluetooth.requestDevice(all);
-    try {
-      return await navigator.bluetooth.requestDevice({ filters, optionalServices });
-    } catch (e) {
-      if (e && e.name === "NotFoundError") throw e;
-      (log || console.log)(`Filtered device list failed (${describe(e, "opening the device list").message}); showing all devices. Pick your WHOOP.`);
-      return navigator.bluetooth.requestDevice(all);
+    let device;
+    if (showAll) device = await navigator.bluetooth.requestDevice(all);
+    else {
+      try {
+        device = await navigator.bluetooth.requestDevice({ filters, optionalServices });
+      } catch (e) {
+        if (e && e.name === "NotFoundError") throw e;
+        const mine = myBand.get();
+        (log || console.log)(`Filtered device list failed (${describe(e, "opening the device list").message}); showing all devices. Pick ${mine || "your WHOOP"}.`);
+        device = await navigator.bluetooth.requestDevice(all);
+      }
     }
+    myBand.check(device);
+    return device;
   }
+
+  // The name of this phone's band (e.g. "WHOOP 4C0123456"), remembered after
+  // the first successful connection, so it can be told apart from other people's
+  // WHOOPs in the device list, and a different band is never synced by accident.
+  const BAND_KEY = "pl_band_name";
+  const isWhoop = (name) => /^whoop/i.test(name || "");
+  const myBand = {
+    get: () => localStorage.getItem(BAND_KEY) || "",
+    remember(device) {
+      if (device && isWhoop(device.name)) {
+        localStorage.setItem(BAND_KEY, device.name);
+        window.dispatchEvent(new Event("pl-band"));
+      }
+    },
+    check(device) {
+      const mine = myBand.get(), name = device && device.name;
+      if (!mine || !name || name === mine) return;
+      const msg = isWhoop(name)
+        ? `“${name}” is not your band (${mine}). It may be someone else’s WHOOP.\n\nConnect anyway and make it your band from now on?`
+        : `“${name}” is not a WHOOP band (yours is ${mine}). Connect anyway?`;
+      if (!confirm(msg)) throw Object.assign(new Error(`Picked ${name}, not ${mine}; cancelled.`), { name: "NotFoundError" });
+    },
+    // Bluefy/Chrome may list devices this site was allowed before; use that if
+    // it names exactly one WHOOP and nothing is remembered yet.
+    async guess() {
+      if (myBand.get() || !navigator.bluetooth || !navigator.bluetooth.getDevices) return;
+      try {
+        const names = [...new Set((await navigator.bluetooth.getDevices()).map((d) => d.name).filter(isWhoop))];
+        if (names.length === 1) myBand.remember({ name: names[0] });
+      } catch (_) { /* not supported here */ }
+    },
+  };
 
   class WhoopBand extends EventTarget {
     constructor(log) {
@@ -134,6 +172,7 @@
       this.step = "connecting to the band";
       const server = await this.device.gatt.connect();
       this.log("GATT connected");
+      myBand.remember(this.device);
       this.step = "turning on heart-rate broadcast";
       this.server = server;
       await this._enableBroadcast(server);
@@ -231,5 +270,5 @@
     async disconnect() { clearInterval(this.timer); this.dispatchEvent(new CustomEvent("status", { detail: "disconnected" })); }
   }
 
-  window.PLBle = { WhoopBand, SimulatedBand, buildCommand, broadcastPacket, parseHeartRate, crc8, crc32, hex, describe, pickBand };
+  window.PLBle = { WhoopBand, SimulatedBand, buildCommand, broadcastPacket, parseHeartRate, crc8, crc32, hex, describe, pickBand, myBand };
 })();

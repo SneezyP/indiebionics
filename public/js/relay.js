@@ -123,6 +123,8 @@
   // Plain-language reasons for the errors Web Bluetooth throws.
   function explain(e) {
     const m = e && e.message ? e.message : String(e);
+    if (e && e.name === "NotFoundError" && /^Picked /.test(m))
+      return `${m.replace("; cancelled.", ".")} Tap Connect again and pick your band.`;
     if (e && e.name === "NotFoundError")
       return "No device was picked. The list closed, or the band wasn't found. Make sure nRF Connect is fully closed (it holds the band), the band is on your wrist, and try again.";
     if (/gesture/i.test(m))
@@ -384,6 +386,17 @@
     log("This browser has no Web Bluetooth. On iPhone open this page in the Bluefy app.");
   }
   setInterval(render, 5000);
+
+  // Which band is this phone's, for when several WHOOPs show up in the list.
+  function showMyBand() {
+    const mine = PLBle.myBand.get();
+    $("myBand").innerHTML = mine
+      ? `Your band: <b>${mine.replace(/[<&>]/g, "")}</b>. If several WHOOPs are listed, pick this one.`
+      : "Several WHOOPs listed? Hold yours right next to the phone, or check iPhone Settings → Bluetooth for its name. The app remembers it after the first connection.";
+  }
+  window.addEventListener("pl-band", showMyBand);
+  showMyBand();
+  PLBle.myBand.guess();
 
   // Batches saved on this phone by an earlier sync that didn't finish uploading.
   showPending().then((n) => {
