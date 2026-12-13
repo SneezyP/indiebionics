@@ -87,6 +87,22 @@
     return err;
   }
 
+  // Open the device picker filtered to WHOOP bands. If Bluefy rejects the
+  // filtered list (it has returned a bare "2" here while the unfiltered list
+  // still works), fall back to the full list so the user can pick the band.
+  // A cancelled picker (NotFoundError) is not retried.
+  async function pickBand(filters, optionalServices, log, showAll) {
+    const all = { acceptAllDevices: true, optionalServices };
+    if (showAll) return navigator.bluetooth.requestDevice(all);
+    try {
+      return await navigator.bluetooth.requestDevice({ filters, optionalServices });
+    } catch (e) {
+      if (e && e.name === "NotFoundError") throw e;
+      (log || console.log)(`Filtered device list failed (${describe(e, "opening the device list").message}); showing all devices. Pick your WHOOP.`);
+      return navigator.bluetooth.requestDevice(all);
+    }
+  }
+
   class WhoopBand extends EventTarget {
     constructor(log) {
       super();
@@ -102,9 +118,8 @@
       try {
         this.step = "opening the device list";
         const optionalServices = [HR_SERVICE, WHOOP_SERVICE, BATTERY_SERVICE];
-        this.device = await navigator.bluetooth.requestDevice(showAll
-          ? { acceptAllDevices: true, optionalServices }
-          : { filters: [{ namePrefix: "WHOOP" }, { namePrefix: "Whoop" }, { services: [HR_SERVICE] }], optionalServices });
+        this.device = await pickBand([{ namePrefix: "WHOOP" }, { namePrefix: "Whoop" }, { services: [HR_SERVICE] }],
+          optionalServices, this.log, showAll);
         this.log(`Selected ${this.device.name || "device"} (${this.device.id})`);
         this.device.addEventListener("gattserverdisconnected", () => this._onDisconnect());
         this.wantConnected = true;
@@ -216,5 +231,5 @@
     async disconnect() { clearInterval(this.timer); this.dispatchEvent(new CustomEvent("status", { detail: "disconnected" })); }
   }
 
-  window.PLBle = { WhoopBand, SimulatedBand, buildCommand, broadcastPacket, parseHeartRate, crc8, crc32, hex, describe };
+  window.PLBle = { WhoopBand, SimulatedBand, buildCommand, broadcastPacket, parseHeartRate, crc8, crc32, hex, describe, pickBand };
 })();

@@ -9,7 +9,7 @@
 // Protocol per community reverse engineering (scandolo/openwhoop docs/protocol.md,
 // johnmiddleton12/wearable FINDINGS.md); independent implementation.
 (function () {
-  const { buildCommand, crc8, crc32, hex, describe } = window.PLBle;
+  const { buildCommand, crc8, crc32, hex, describe, pickBand } = window.PLBle;
   const SVC = "61080001-8d6d-82b8-614a-1c8cb0f8dcc6";
   const CH = (n) => `6108000${n}-8d6d-82b8-614a-1c8cb0f8dcc6`;
   const HR_SERVICE = "0000180d-0000-1000-8000-00805f9b34fb";
@@ -113,10 +113,8 @@
 
     async connect() {
       try {
-        this.device = await navigator.bluetooth.requestDevice({
-          filters: [{ namePrefix: "WHOOP" }, { namePrefix: "Whoop" }, { services: [SVC] }],
-          optionalServices: [SVC, HR_SERVICE, BATTERY_SERVICE],
-        });
+        this.device = await pickBand([{ namePrefix: "WHOOP" }, { namePrefix: "Whoop" }, { services: [SVC] }],
+          [SVC, HR_SERVICE, BATTERY_SERVICE], this.log);
         this.log(`Selected ${this.device.name || "device"}`);
         this.step = "connecting to the band";
         const gatt = await this.device.gatt.connect();
